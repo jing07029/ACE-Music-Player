@@ -88,13 +88,18 @@ flowchart TD
 3. **Layer 3（可读性暗角遮罩 Scrim）**：上下轻微渐变的暗色透明蒙层（`scrimOpacity` 可调），保证白色/浅灰文字与高亮歌词在亮色壁纸下依然清晰。
 4. **Layer 4（毛玻璃功能层）**：侧边栏、顶部搜索条、底部悬浮播放控制栏采用半透明玻璃卡片 + 1px 微弱高光描边（`Colors.white.withValues(alpha: 0.12)`）。
 
-### 4.4 播放引擎与状态管理
-- `AudioPlayerService` 封装 `media_kit` 的 `Player`，对外暴露只读流（`positionStream`、`durationStream`、`playingStream`、`completedStream`、`volumeStream`）。
+### 4.4 播放引擎、声音润色（DSP）与状态管理
+- `AudioPlayerService` 封装 `media_kit` 的 `Player`，对外暴露只读流（`positionStream`、`durationStream`、`playingStream`、`completedStream`、`volumeStream`、`errorStream`）。
+- **本地声音修饰润色（`AudioEffectConfig`）**：通过 `libmpv` 原生 `af`（FFmpeg 核心 `lavfi` 滤镜链）实现，支持一键**原声直出（Bypass）**、风格预设、立体声扩展（`extrastereo`）、空间混响（`aecho`）、5 段图示 EQ（`equalizer`）与动态响度均衡（`dynaudnorm`），三端通用、零额外原生依赖。
 - 播放队列支持：**顺序播放、列表循环、单曲循环、随机播放（Fisher-Yates 洗牌，支持上一首回溯）**。
-- 记住上次播放曲目、音量、播放模式、曲库目录与壁纸配置。
+- 记住上次播放曲目、音量、播放模式、曲库目录、音效配置、窗口模式与壁纸配置。
+
+### 4.5 纯净听歌舞台与动效设计（Folia × Rhine-Lab 本地美学）
+- **独立全画幅纯净听歌页**：点击底栏沉浸入口进入，完整隐藏侧边栏与厚重页头，释放用户壁纸完整视觉空间；支持 **极简壁纸（Zen）/ 流光歌词（Stream）/ 黑胶心象（Card）** 三种视觉风格，鼠标静止后自动柔滑隐藏 HUD 控件。
+- **克制且精致的本地美学**：融合等宽遥测读数（格式/码率/DSP 状态）、1px 精细描边与平滑律动频谱波形，**坚持纯本地播放器定位，不接入登录、联网、在线搜索或推荐流**。
 
 ## 5. 跨平台隔离策略（为 macOS / Android 铺路）
 - 所有平台差异集中在 `lib/core/platform/platform_service.dart`：
   - `isDesktop` / `isMobile` 布局断点切换（宽屏 >= 900px 用侧边栏 + 主内容区 + 底栏；窄屏切换为底部导航 + 迷你播放条）。
-  - 桌面端初始化 `window_manager`（设置最小窗口 `920x620`、自定义标题栏与窗口控制按钮）；Android 端直接跳过。
+  - 桌面端初始化 `window_manager`（设置最小窗口 `920x620`、支持设置切换无边框自绘标题栏、`F11` 全屏、窗口置顶及自定义窗口控制按钮）；Android 端直接跳过。
   - 后续 Android 阶段仅需接入 `audio_service`（通知栏媒体控制）和运行时存储权限申请，业务逻辑与 UI 组件无需重写。
