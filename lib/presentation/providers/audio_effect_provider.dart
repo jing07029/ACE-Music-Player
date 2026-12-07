@@ -76,7 +76,7 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
       OtherAudioSessionsSnapshot snapshot = const OtherAudioSessionsSnapshot();
       if (playing) {
         if (playbackChanged) {
-          return; // Promotion requires two complete polling intervals.
+          return; // Only periodic samples count toward promotion.
         }
         _querying = true;
         snapshot = await ref

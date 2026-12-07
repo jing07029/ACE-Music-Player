@@ -61,9 +61,7 @@ class WindowNotifier extends Notifier<WindowState> {
           return;
         }
         await _controller.applyPreferences(prefs);
-        await _controller.setInterceptClose(
-          prefs.minimizeToDesktopWidgetOnClose,
-        );
+        await _controller.setInterceptClose(false);
         await _controller.setInterceptMinimize(
           prefs.minimizeToDesktopWidgetOnMinimize,
         );
@@ -114,7 +112,7 @@ class WindowNotifier extends Notifier<WindowState> {
     final settings = ref.read(settingsRepositoryProvider);
     return _run(() async {
       if (!state.isDesktopMiniMode) await _controller.applyPreferences(prefs);
-      await _controller.setInterceptClose(prefs.minimizeToDesktopWidgetOnClose);
+      await _controller.setInterceptClose(false);
       await _controller.setInterceptMinimize(
         prefs.minimizeToDesktopWidgetOnMinimize,
       );
@@ -153,9 +151,6 @@ class WindowNotifier extends Notifier<WindowState> {
       );
     }
   });
-  Future<void> setMinimizeToDesktopWidgetOnClose(bool enabled) => _update(
-    state.preferences.copyWith(minimizeToDesktopWidgetOnClose: enabled),
-  );
   Future<void> enterDesktopMiniMode() => _run(() async {
     if (state.isDesktopMiniMode) return;
     if (state.preferences.fullScreen) {
@@ -165,7 +160,7 @@ class WindowNotifier extends Notifier<WindowState> {
       if (!ref.mounted) return;
       state = WindowState(preferences: prefs, isMaximized: state.isMaximized);
     }
-    // Switch Flutter UI to DesktopMiniWidget before shrinking HWND to 350x88
+    // Switch Flutter UI to DesktopMiniWidget before shrinking the window
     // to prevent any single-frame layout overflow flash from AppShell.
     if (ref.mounted) {
       state = WindowState(
@@ -233,9 +228,5 @@ class WindowNotifier extends Notifier<WindowState> {
     }
     await _controller.forceClose();
   });
-  Future<void> close() =>
-      state.preferences.minimizeToDesktopWidgetOnClose &&
-          !state.isDesktopMiniMode
-      ? enterDesktopMiniMode()
-      : forceClose();
+  Future<void> close() => forceClose();
 }

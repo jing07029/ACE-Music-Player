@@ -230,7 +230,7 @@ class SettingsPage extends ConsumerWidget {
           const SizedBox(height: 6),
           Text(
             Platform.isWindows
-                ? '共享混音可同时发声并使用均衡器；智能自动独占仅在本软件发声时直通，其他软件发声或暂停时自动共享共存；始终强制独占会锁定 WASAPI 输出。'
+                ? '共享混音可同时发声并使用均衡器。智能自动独占通过系统媒体控制（SMTC）与音频会话监测自动避让其他软件（切回共享后留有 5 秒缓冲窗口）；若部分独立游戏/语音软件仍需同时发声，可切至「共享混音」。始终强制独占会锁定 WASAPI 输出。'
                 : '仅 Windows 支持独占输出',
             style: TextStyle(
               fontSize: 12,
@@ -356,6 +356,7 @@ class SettingsPage extends ConsumerWidget {
             key: const ValueKey('desktop-mini-on-minimize'),
             contentPadding: EdgeInsets.zero,
             title: const Text('最小化主窗口时切换桌面悬浮窗'),
+            subtitle: const Text('开启后点击最小化转为桌面悬浮小窗；点击关闭（×）始终彻底退出软件'),
             value: window.preferences.minimizeToDesktopWidgetOnMinimize,
             onChanged: desktop
                 ? windows.setMinimizeToDesktopWidgetOnMinimize
@@ -374,22 +375,6 @@ class SettingsPage extends ConsumerWidget {
             ),
             value: window.preferences.miniWidgetAlwaysOnTop,
             onChanged: desktop ? windows.setMiniAlwaysOnTop : null,
-          ),
-          SwitchListTile(
-            key: const ValueKey('desktop-mini-on-close'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('关闭主窗口时保留桌面悬浮窗'),
-            subtitle: Text(
-              '可在桌面悬浮窗切歌、还原或彻底退出，显示层级由置顶开关控制',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.52),
-              ),
-            ),
-            value: window.preferences.minimizeToDesktopWidgetOnClose,
-            onChanged: desktop
-                ? windows.setMinimizeToDesktopWidgetOnClose
-                : null,
           ),
           if (desktop)
             Padding(

@@ -21,8 +21,9 @@ abstract final class PlatformService {
     }
     window.title = 'ACE Music Player';
     window.setSize(const Size(1180, 740).toNative(), false);
-    // Follow T001's explicit minimum size for this scaffold.
-    window.minimumSize = const Size(920, 620).toNative();
+    if (!Platform.isWindows) {
+      window.minimumSize = const Size(920, 620).toNative();
+    }
     window.center();
     window.show();
     window.focus();
@@ -118,8 +119,6 @@ class NativeDesktopWindowController implements DesktopWindowController {
   @override
   Future<void> enterDesktopMiniMode({bool alwaysOnTop = false}) async {
     if (!Platform.isWindows) return;
-    _window.isAlwaysOnTop = false;
-    _window.minimumSize = const Size(260, 72).toNative();
     await _invokeMini('enterDesktopMiniMode', alwaysOnTop);
   }
 
@@ -127,7 +126,6 @@ class NativeDesktopWindowController implements DesktopWindowController {
   Future<void> exitDesktopMiniMode() async {
     if (!Platform.isWindows) return;
     await _invokeMini('exitDesktopMiniMode');
-    _window.minimumSize = const Size(920, 620).toNative();
   }
 
   @override

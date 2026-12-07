@@ -42,6 +42,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 900));
       expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
       await tester.pump(const Duration(milliseconds: 900));
+      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
+      await tester.pump(const Duration(milliseconds: 900));
       expect(c.read(audioEffectProvider).effectiveExclusiveActive, true);
       expect(audio.appliedFilterGraph, isEmpty);
       expect(audio.softwareVolumeHistory.last, false);
@@ -50,8 +52,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 900));
       expect(audio.exclusiveHistory.length, transitions);
       monitor.snapshot = const OtherAudioSessionsSnapshot(
-        activeUnmutedPids: {21},
-        activeAppNames: ['chrome.exe'],
+        smtcPlayingApps: ['chrome.exe'],
       );
       await tester.pump(const Duration(milliseconds: 900));
       expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
@@ -62,7 +63,10 @@ void main() {
         contains('chrome.exe'),
       );
       monitor.snapshot = const OtherAudioSessionsSnapshot();
-      await tester.pump(const Duration(milliseconds: 900));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
+      }
       await tester.pump(const Duration(milliseconds: 900));
       expect(c.read(audioEffectProvider).effectiveExclusiveActive, true);
       audio.playing.add(false);

@@ -28,6 +28,11 @@ class NativeAudioSessionMonitor implements AudioSessionMonitor {
             .cast<int>()
             .toSet(),
         activeAppNames: (data?['activeAppNames'] as List? ?? []).cast<String>(),
+        allSessionPids: (data?['allSessionPids'] as List? ?? [])
+            .cast<int>()
+            .toSet(),
+        smtcPlayingApps: (data?['smtcPlayingApps'] as List? ?? [])
+            .cast<String>(),
       );
     } on MissingPluginException {
       return const OtherAudioSessionsSnapshot();

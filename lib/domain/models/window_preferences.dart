@@ -11,6 +11,8 @@ class WindowPreferences {
   final bool minimizeToDesktopWidgetOnMinimize;
   final bool miniWidgetAlwaysOnTop;
   final bool borderless, fullScreen, alwaysOnTop;
+
+  /// Retained for compatibility with saved settings from older versions.
   final bool minimizeToDesktopWidgetOnClose;
   WindowPreferences copyWith({
     bool? minimizeToDesktopWidgetOnMinimize,

@@ -178,39 +178,45 @@ void main() {
   }
   for (final enabled in [true, false]) {
     for (final native in [true, false]) {
-      test('close enabled=$enabled native=$native', () async {
-        final settings = FakeSettingsRepository()
-          ..windowPreferences = WindowPreferences(
-            minimizeToDesktopWidgetOnClose: enabled,
+      test(
+        'close exits with legacy preference=$enabled native=$native',
+        () async {
+          final settings = FakeSettingsRepository()
+            ..windowPreferences = WindowPreferences(
+              minimizeToDesktopWidgetOnClose: enabled,
+            );
+          final controller = FakeDesktopWindowController();
+          final audio = OrderedStopAudio(controller.calls);
+          final c = ProviderContainer(
+            overrides: [
+              audioPlayerServiceProvider.overrideWithValue(audio),
+              settingsRepositoryProvider.overrideWithValue(settings),
+              desktopWindowControllerProvider.overrideWithValue(controller),
+            ],
           );
-        final controller = FakeDesktopWindowController();
-        final c = ProviderContainer(
-          overrides: [
-            audioPlayerServiceProvider.overrideWithValue(
-              FakeAudioPlayerService(),
-            ),
-            settingsRepositoryProvider.overrideWithValue(settings),
-            desktopWindowControllerProvider.overrideWithValue(controller),
-          ],
-        );
-        addTearDown(c.dispose);
-        addTearDown(controller.closeRequests.close);
-        final n = c.read(windowProvider.notifier);
-        await Future<void>.delayed(Duration.zero);
-        expect(controller.calls, contains('intercept:$enabled'));
-        if (native) {
-          controller.closeRequests.add(null);
+          addTearDown(c.dispose);
+          addTearDown(controller.closeRequests.close);
+          addTearDown(audio.dispose);
+          final n = c.read(windowProvider.notifier);
           await Future<void>.delayed(Duration.zero);
-        } else {
-          await n.close();
-        }
-        expect(c.read(windowProvider).isDesktopMiniMode, enabled);
-        expect(
-          controller.calls,
-          contains(enabled ? 'enterMini' : 'forceClose'),
-        );
-        if (enabled) expect(controller.calls, isNot(contains('forceClose')));
-      });
+          expect(controller.calls, contains('intercept:false'));
+          await n.setBorderless(true);
+          expect(
+            controller.calls.where((c) => c == 'intercept:false'),
+            hasLength(2),
+          );
+          expect(controller.calls, isNot(contains('intercept:true')));
+          if (native) {
+            controller.closeRequests.add(null);
+            await Future<void>.delayed(Duration.zero);
+          } else {
+            await n.close();
+          }
+          expect(c.read(windowProvider).isDesktopMiniMode, false);
+          expect(controller.calls, containsAllInOrder(['stop', 'forceClose']));
+          expect(controller.calls, isNot(contains('enterMini')));
+        },
+      );
     }
   }
   test(
@@ -230,12 +236,11 @@ void main() {
       addTearDown(c.dispose);
       addTearDown(controller.closeRequests.close);
       final n = c.read(windowProvider.notifier);
-      await n.setMinimizeToDesktopWidgetOnClose(true);
-      expect(settings.windowPreferences.minimizeToDesktopWidgetOnClose, true);
+      await n.setMinimizeToDesktopWidgetOnMinimize(true);
       await n.setBorderless(true);
       await n.setAlwaysOnTop(true);
       await n.setFullScreen(true);
-      await n.close();
+      await n.minimize();
       expect(
         controller.calls.indexOf('fullscreen:false'),
         lessThan(controller.calls.indexOf('enterMini')),

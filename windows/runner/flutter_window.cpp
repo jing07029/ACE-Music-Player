@@ -1,20 +1,39 @@
 #include "flutter_window.h"
 
+#include <algorithm>
+#include <dwmapi.h>
 #include <optional>
-#include <shobjidl.h>
 #include <shellapi.h>
-#include <wrl/client.h>
 #include "resource.h"
-#include "audio_session_monitor.h"
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 101;
+constexpr UINT kSmtcReadyMessage = WM_APP + 102;
 constexpr UINT_PTR kQuitTimer = 101;
-void SetTaskbarButtonVisible(HWND hwnd, bool visible) {
-  Microsoft::WRL::ComPtr<ITaskbarList> taskbar;
-  if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(&taskbar))) && SUCCEEDED(taskbar->HrInit())) {
-    if (visible) taskbar->AddTab(hwnd); else taskbar->DeleteTab(hwnd);
+constexpr UINT_PTR kSmtcTimer = 102;
+constexpr DWORD kDefaultCorners = 0;
+constexpr DWORD kRoundedCorners = 2;
+constexpr DWORD kCornerPreference = 33;
+
+MONITORINFO MonitorInfoForWindow(HWND hwnd) {
+  MONITORINFO info = {sizeof(MONITORINFO)};
+  if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                       &info)) {
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &info.rcWork, 0);
+    info.rcMonitor = info.rcWork;
   }
+  return info;
+}
+
+bool IsUsableMainRect(const RECT& rect) {
+  return rect.right - rect.left >= 900 && rect.bottom - rect.top >= 600 &&
+         rect.left > -10000 && rect.top > -10000 &&
+         MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) != nullptr;
+}
+
+// WINDOWPLACEMENT uses work-area coordinates for taskbar windows.
+void OffsetPlacementRect(RECT& rect, const MONITORINFO& monitor, int direction) {
+  OffsetRect(&rect, direction * (monitor.rcWork.left - monitor.rcMonitor.left),
+             direction * (monitor.rcWork.top - monitor.rcMonitor.top));
 }
 }
 
@@ -55,7 +74,6 @@ bool FlutterWindow::OnCreate() {
         result->Error("invalid_arguments", "Expected bool");
         return;
       }
-      intercept_close_ = *enabled;
     } else if (method == "setInterceptMinimize" || method == "setMiniAlwaysOnTop") {
       const auto* enabled = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
       if (!enabled) { result->Error("invalid_arguments", "Expected bool"); return; }
@@ -77,26 +95,27 @@ bool FlutterWindow::OnCreate() {
       const auto* top = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
       mini_always_on_top_ = top ? *top : false;
       if (!desktop_mini_mode_) {
-        saved_style_ = GetWindowLongPtr(hwnd, GWL_STYLE);
+        saved_style_ = GetWindowLongPtr(hwnd, GWL_STYLE) &
+                       ~(WS_MINIMIZE | WS_MAXIMIZE);
         saved_ex_style_ = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-        saved_placement_.length = sizeof(WINDOWPLACEMENT);
+        saved_placement_ = {sizeof(WINDOWPLACEMENT)};
         GetWindowPlacement(hwnd, &saved_placement_);
+        const auto monitor = MonitorInfoForWindow(hwnd);
+        saved_rect_ = {};
         GetWindowRect(hwnd, &saved_rect_);
-        ShowWindow(hwnd, SW_RESTORE);
-        const double scale = GetDpiForWindow(hwnd) / 96.0;
-        RECT work = {};
-        MONITORINFO monitor_info = {sizeof(MONITORINFO)};
-        const HMONITOR monitor =
-            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if (monitor && GetMonitorInfoW(monitor, &monitor_info)) {
-          work = monitor_info.rcWork;
-        } else {
-          SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0);
+        if (IsIconic(hwnd) || IsZoomed(hwnd) || !IsUsableMainRect(saved_rect_)) {
+          saved_rect_ = saved_placement_.rcNormalPosition;
+          OffsetPlacementRect(saved_rect_, monitor, 1);
         }
-        const int width = static_cast<int>(350 * scale);
-        const int height = static_cast<int>(88 * scale);
+        if (IsIconic(hwnd) || IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        const double scale = GetDpiForWindow(hwnd) / 96.0;
+        const RECT& work = monitor.rcWork;
+        const int width = static_cast<int>(380 * scale);
+        const int height = static_cast<int>(86 * scale);
         const int margin = static_cast<int>(24 * scale);
         desktop_mini_mode_ = true;
+        mini_was_minimized_ = false;
+        mini_restore_requested_ = false;
 
         SetWindowLongPtr(
             hwnd, GWL_STYLE,
@@ -106,12 +125,10 @@ bool FlutterWindow::OnCreate() {
                 WS_POPUP | WS_VISIBLE);
         SetWindowLongPtr(
             hwnd, GWL_EXSTYLE,
-            (saved_ex_style_ & ~(WS_EX_TOPMOST | WS_EX_APPWINDOW)) |
-                WS_EX_TOOLWINDOW | (mini_always_on_top_ ? WS_EX_TOPMOST : 0));
-        SetTaskbarButtonVisible(hwnd, false);
-        // Explicitly leave the topmost band before pinning to the bottom.
-        if (!mini_always_on_top_) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            (saved_ex_style_ & ~(WS_EX_TOPMOST | WS_EX_TOOLWINDOW)) |
+                WS_EX_APPWINDOW | (mini_always_on_top_ ? WS_EX_TOPMOST : 0));
+        DwmSetWindowAttribute(hwnd, kCornerPreference, &kRoundedCorners,
+                              sizeof(kRoundedCorners));
         SetWindowPos(hwnd, mini_always_on_top_ ? HWND_TOPMOST : HWND_BOTTOM, work.right - width - margin,
                      work.bottom - height - margin, width, height,
                      SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
@@ -120,28 +137,40 @@ bool FlutterWindow::OnCreate() {
     } else if (method == "exitDesktopMiniMode") {
       if (desktop_mini_mode_) {
         desktop_mini_mode_ = false;
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
 
         SetWindowLongPtr(hwnd, GWL_STYLE, saved_style_ | WS_VISIBLE);
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, saved_ex_style_);
-        SetTaskbarButtonVisible(hwnd, true);
+        DwmSetWindowAttribute(hwnd, kCornerPreference, &kDefaultCorners,
+                              sizeof(kDefaultCorners));
         WINDOWPLACEMENT placement = saved_placement_;
-        placement.length = sizeof(WINDOWPLACEMENT);
-        if (placement.showCmd == SW_HIDE ||
-            placement.showCmd == SW_SHOWMINIMIZED) {
+        RECT rect = saved_rect_;
+        if (!IsUsableMainRect(rect)) {
+          const auto monitor = MonitorInfoForWindow(hwnd);
+          const RECT& work = monitor.rcWork;
+          const double scale = GetDpiForWindow(hwnd) / 96.0;
+          const LONG width = std::min(static_cast<LONG>(1180 * scale),
+                                      work.right - work.left);
+          const LONG height = std::min(static_cast<LONG>(740 * scale),
+                                       work.bottom - work.top);
+          const LONG left = work.left + (work.right - work.left - width) / 2;
+          const LONG top = work.top + (work.bottom - work.top - height) / 2;
+          rect = {left, top, left + width, top + height};
+          placement.rcNormalPosition = rect;
+          OffsetPlacementRect(placement.rcNormalPosition, monitor, -1);
           placement.showCmd = SW_SHOWNORMAL;
         }
-        if (placement.showCmd == SW_SHOWMAXIMIZED) {
-          SetWindowPlacement(hwnd, &placement);
-          SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
-                       SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED |
-                           SWP_SHOWWINDOW);
-        } else {
-          SetWindowPlacement(hwnd, &placement);
-          SetWindowPos(hwnd, HWND_TOP, saved_rect_.left, saved_rect_.top,
-                       saved_rect_.right - saved_rect_.left,
-                       saved_rect_.bottom - saved_rect_.top,
-                       SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        const bool maximized = placement.showCmd == SW_SHOWMAXIMIZED;
+        if (!maximized) {
+          placement.showCmd = SW_SHOWNORMAL;
+          placement.flags = 0;
         }
+        SetWindowPlacement(hwnd, &placement);
+        SetWindowPos(hwnd, HWND_TOP, rect.left, rect.top,
+                     rect.right - rect.left, rect.bottom - rect.top,
+                     SWP_FRAMECHANGED | SWP_SHOWWINDOW |
+                         (maximized ? SWP_NOMOVE | SWP_NOSIZE : 0));
+        ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
         RefreshFlutterView();
       }
@@ -152,8 +181,6 @@ bool FlutterWindow::OnCreate() {
       }
     } else if (method == "forceClose") {
       force_closing_ = true;
-      intercept_close_ = false;
-      desktop_mini_mode_ = false;
       result->Success();
       // Defer destruction until after this channel handler returns.
       PostMessage(hwnd, WM_CLOSE, 0, 0);
@@ -167,18 +194,16 @@ bool FlutterWindow::OnCreate() {
   audio_sessions_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "ace_music_player/audio_sessions",
       &flutter::StandardMethodCodec::GetInstance());
-  audio_sessions_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+  audio_sessions_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
     if (call.method_name() != "queryOtherActiveSessions") { result->NotImplemented(); return; }
     const auto* id = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
-    const auto snapshot = QueryOtherActiveSessions(id ? *id : "");
-    flutter::EncodableList audible, active, names;
-    for (auto pid : snapshot.audible_pids) audible.emplace_back(pid);
-    for (auto pid : snapshot.active_unmuted_pids) active.emplace_back(pid);
-    for (const auto& name : snapshot.active_app_names) names.emplace_back(name);
-    result->Success(flutter::EncodableValue(flutter::EncodableMap{
-      {flutter::EncodableValue("audiblePids"), flutter::EncodableValue(audible)},
-      {flutter::EncodableValue("activeUnmutedPids"), flutter::EncodableValue(active)},
-      {flutter::EncodableValue("activeAppNames"), flutter::EncodableValue(names)}}));
+    const auto hwnd = GetHandle();
+    FinishAudioSessionsQuery(hwnd, true);
+    smtc_generation_ = RequestSmtcSnapshot(hwnd, kSmtcReadyMessage);
+    audio_sessions_snapshot_ = QueryOtherActiveSessions(id ? *id : "");
+    audio_sessions_result_ = std::move(result);
+    const bool timer_started = SetTimer(hwnd, kSmtcTimer, kSmtcTimeoutMs, nullptr) != 0;
+    FinishAudioSessionsQuery(hwnd, !timer_started);
   });
   CreateTrayIcon();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -195,9 +220,33 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::FinishAudioSessionsQuery(HWND hwnd, bool allow_cached) {
+  if (!audio_sessions_result_) return;
+  auto apps = ReadSmtcSnapshot(smtc_generation_, allow_cached);
+  if (!apps) return;
+  KillTimer(hwnd, kSmtcTimer);
+  auto result = std::move(audio_sessions_result_);
+  auto& snapshot = audio_sessions_snapshot_;
+  snapshot.smtc_playing_apps = std::move(*apps);
+  flutter::EncodableList audible, active, names, all_pids, smtc_apps;
+  for (auto pid : snapshot.audible_pids) audible.emplace_back(pid);
+  for (auto pid : snapshot.active_unmuted_pids) active.emplace_back(pid);
+  for (const auto& name : snapshot.active_app_names) names.emplace_back(name);
+  for (auto pid : snapshot.all_session_pids) all_pids.emplace_back(pid);
+  for (const auto& app : snapshot.smtc_playing_apps) smtc_apps.emplace_back(app);
+  result->Success(flutter::EncodableValue(flutter::EncodableMap{
+      {flutter::EncodableValue("audiblePids"), flutter::EncodableValue(audible)},
+      {flutter::EncodableValue("activeUnmutedPids"), flutter::EncodableValue(active)},
+      {flutter::EncodableValue("activeAppNames"), flutter::EncodableValue(names)},
+      {flutter::EncodableValue("allSessionPids"), flutter::EncodableValue(all_pids)},
+      {flutter::EncodableValue("smtcPlayingApps"), flutter::EncodableValue(smtc_apps)}}));
+}
+
 void FlutterWindow::OnDestroy() {
   Shell_NotifyIconW(NIM_DELETE, &tray_icon_);
   KillTimer(GetHandle(), kQuitTimer);
+  KillTimer(GetHandle(), kSmtcTimer);
+  audio_sessions_result_.reset();
   audio_sessions_channel_.reset();
   mini_channel_.reset();
   if (flutter_controller_) {
@@ -214,10 +263,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (desktop_mini_mode_ && message == WM_NCCALCSIZE) return 0;
   static const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
   if (message == taskbar_created) { CreateTrayIcon(); return 0; }
-  if (message == WM_TIMER && wparam == kQuitTimer) {
-    force_closing_ = true;
-    DestroyWindow(hwnd);
+  if (message == kSmtcReadyMessage || (message == WM_TIMER && wparam == kSmtcTimer)) {
+    FinishAudioSessionsQuery(hwnd, message == WM_TIMER);
     return 0;
+  }
+  if (message == WM_TIMER && wparam == kQuitTimer) {
+    DestroyWindow(hwnd);
+    ExitProcess(EXIT_SUCCESS);
   }
   if (message == kTrayMessage) {
     const UINT event = LOWORD(lparam);
@@ -243,30 +295,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         case 1002: method = "onTrayTogglePlayPause"; break;
         case 1003: method = "onTrayNextTrack"; break;
         case 1004: method = "onTrayToggleMini"; break;
-        case 1005: method = "onTrayQuitRequested"; break;
+        case 1005: PostMessage(hwnd, WM_CLOSE, 0, 0); break;
       }
     }
     if (method && mini_channel_) mini_channel_->InvokeMethod(method, nullptr);
     return 0;
   }
   // These constraints must run before plugins that consume the same messages.
-  if (message == WM_CLOSE && force_closing_) {
-    DestroyWindow(hwnd);
-    return 0;
-  }
-  if (message == WM_CLOSE && (!intercept_close_ || desktop_mini_mode_)) {
-    if (!quit_requested_ && mini_channel_) {
-      quit_requested_ = true;
-      SetTimer(hwnd, kQuitTimer, 600, nullptr);
-      mini_channel_->InvokeMethod("onForceQuitRequested", nullptr);
-    } else if (!mini_channel_) {
+  if (message == WM_CLOSE) {
+    if (force_closing_ || !mini_channel_) {
       DestroyWindow(hwnd);
-    }
-    return 0;
-  }
-  if (message == WM_CLOSE && intercept_close_ && !desktop_mini_mode_) {
-    if (mini_channel_) {
-      mini_channel_->InvokeMethod("onCloseRequested", nullptr);
+    } else if (!quit_requested_) {
+      quit_requested_ = true;
+      if (!SetTimer(hwnd, kQuitTimer, 600, nullptr)) {
+        DestroyWindow(hwnd);
+        ExitProcess(EXIT_SUCCESS);
+      }
+      mini_channel_->InvokeMethod("onForceQuitRequested", nullptr);
     }
     return 0;
   }
@@ -275,15 +320,35 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     mini_channel_->InvokeMethod("onMinimizeRequested", nullptr);
     return 0;
   }
-  if (desktop_mini_mode_ && message == WM_WINDOWPOSCHANGING) {
-    auto* pos = reinterpret_cast<WINDOWPOS*>(lparam);
-    pos->hwndInsertAfter = mini_always_on_top_ ? HWND_TOPMOST : HWND_BOTTOM;
-    pos->flags &= ~SWP_NOZORDER;
+  if (desktop_mini_mode_) {
+    if (message == WM_SIZE && wparam == SIZE_MINIMIZED) {
+      mini_was_minimized_ = true;
+    }
+    // Shell activation is distinct from a click on the mini controls.
+    const bool shell_activation = message == WM_ACTIVATE &&
+                                  LOWORD(wparam) == WA_ACTIVE &&
+                                  !IsIconic(hwnd);
+    const bool restored = message == WM_SIZE && wparam == SIZE_RESTORED &&
+                          mini_was_minimized_ && !IsIconic(hwnd);
+    const bool restore_command = message == WM_SYSCOMMAND &&
+                                 (wparam & 0xFFF0) == SC_RESTORE;
+    if ((shell_activation || restored || restore_command) && mini_channel_ &&
+        !mini_restore_requested_) {
+      mini_restore_requested_ = true;
+      mini_channel_->InvokeMethod("onTrayRestoreRequested", nullptr);
+    }
+    if (message == WM_WINDOWPOSCHANGING && !mini_always_on_top_ &&
+        !mini_restore_requested_) {
+      auto* pos = reinterpret_cast<WINDOWPOS*>(lparam);
+      if (!(pos->flags & SWP_NOZORDER)) pos->hwndInsertAfter = HWND_BOTTOM;
+    }
   }
-  if (desktop_mini_mode_ && message == WM_GETMINMAXINFO) {
+  if (message == WM_GETMINMAXINFO) {
     auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
     const double scale = GetDpiForWindow(hwnd) / 96.0;
-    info->ptMinTrackSize = {static_cast<LONG>(260 * scale), static_cast<LONG>(72 * scale)};
+    info->ptMinTrackSize = {
+        static_cast<LONG>((desktop_mini_mode_ ? 300 : 920) * scale),
+        static_cast<LONG>((desktop_mini_mode_ ? 76 : 620) * scale)};
     return 0;
   }
   // Give Flutter, including plugins, an opportunity to handle window messages.

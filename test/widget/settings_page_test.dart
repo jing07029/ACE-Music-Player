@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ace_music_player/domain/models/audio_effect_config.dart';
 import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 import 'package:ace_music_player/presentation/providers/audio_effect_provider.dart';
@@ -47,6 +49,9 @@ void main() {
       final (container, audio, _) = await mountStage(tester, shell: true);
       await tester.tap(find.text('音效与设置'));
       await tester.pumpAndSettle();
+      if (Platform.isWindows) {
+        expect(find.textContaining('系统媒体控制（SMTC）'), findsOneWidget);
+      }
       for (var i = 0; i < 10; i++) {
         expect(find.byKey(ValueKey('eq-$i')), findsOneWidget);
         expect(
@@ -127,6 +132,7 @@ void main() {
         container.read(audioEffectProvider).config.exclusiveMode,
         AudioExclusiveMode.autoWhenSolo,
       );
+      await tester.pump(const Duration(milliseconds: 900));
       await tester.pump(const Duration(milliseconds: 900));
       await tester.pump(const Duration(milliseconds: 900));
       await tester.ensureVisible(
