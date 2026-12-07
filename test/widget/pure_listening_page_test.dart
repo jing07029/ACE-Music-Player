@@ -31,6 +31,7 @@ mountStage(
   bool shell = false,
   bool autoHide = true,
   bool desktop = true,
+  bool withLyrics = true,
 }) async {
   final audio = FakeAudioPlayerService();
   final windows = FakeDesktopWindowController(isDesktop: desktop);
@@ -50,7 +51,7 @@ mountStage(
         MemoryLibraryRepository(LibraryIndex(tracks: [track])),
       ),
       lyricRepositoryProvider.overrideWithValue(
-        FakeLyricRepository()..document = bilingualDocument,
+        FakeLyricRepository()..document = withLyrics ? bilingualDocument : null,
       ),
       wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),
     ],
@@ -87,6 +88,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(PureListeningPage), findsOneWidget);
+        expect(find.byTooltip('导入 .lrc'), findsNothing);
+        expect(find.text('导入 .lrc 歌词'), findsNothing);
+        expect(find.byType(ChoiceChip), findsNothing);
         expect(find.text('全部音乐'), findsNothing);
         if (info) {
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -250,6 +254,32 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('lyric-line-1')));
       await tester.pumpAndSettle();
       expect(audio.sought, const Duration(milliseconds: 4800));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'empty stream is frameless and styles switch by click without lyric tools',
+    (tester) async {
+      final (container, _, _) = await mountStage(
+        tester,
+        style: PureStageStyle.stream,
+        withLyrics: false,
+      );
+      expect(find.text('暂无歌词'), findsOneWidget);
+      expect(find.text('导入 .lrc 歌词'), findsNothing);
+      expect(find.text('管理歌词文件夹'), findsNothing);
+      expect(find.byTooltip('导入 .lrc'), findsNothing);
+      expect(find.byType(ChoiceChip), findsNothing);
+      final view = tester.widget<SyncedLyricsView>(
+        find.byType(SyncedLyricsView),
+      );
+      expect(view.onImportLyric, isNull);
+      expect(view.onManageDirectories, isNull);
+      for (final style in PureStageStyle.values) {
+        await tester.tap(find.byKey(ValueKey('stage-style-${style.name}')));
+        await tester.pumpAndSettle();
+        expect(container.read(pureStageProvider).config.style, style);
+      }
       await tester.pumpWidget(const SizedBox());
     },
   );

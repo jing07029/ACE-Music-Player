@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,11 +21,9 @@ import '../widgets/precision_bar.dart';
 import '../widgets/rhine_disc_case.dart';
 import '../widgets/synced_lyrics_view.dart';
 import '../widgets/wallpaper_backdrop.dart';
-import 'lyrics_page.dart';
 
 class PureListeningPage extends ConsumerStatefulWidget {
-  const PureListeningPage({super.key, this.pickLyricFile});
-  final Future<String?> Function()? pickLyricFile;
+  const PureListeningPage({super.key});
 
   @override
   ConsumerState<PureListeningPage> createState() => _PureListeningPageState();
@@ -67,23 +64,6 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
   void dispose() {
     _hideTimer?.cancel();
     super.dispose();
-  }
-
-  Future<void> _import() async {
-    try {
-      final path = widget.pickLyricFile != null
-          ? await widget.pickLyricFile!()
-          : (await openFile(
-              acceptedTypeGroups: [
-                const XTypeGroup(label: 'LRC 歌词', extensions: ['lrc']),
-              ],
-            ))?.path;
-      if (path != null && mounted) {
-        await ref.read(lyricProvider.notifier).importAndBindLyric(path);
-      }
-    } catch (error) {
-      if (mounted) ref.read(lyricProvider.notifier).reportError(error);
-    }
   }
 
   Widget _hud(String key, Widget child) => IgnorePointer(
@@ -191,24 +171,6 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
       activeIndex: active,
       isLoading: lyrics.isLoading,
       onSeekLine: player.seek,
-      onImportLyric: _import,
-      onManageDirectories: () async {
-        _hideTimer?.cancel();
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => Scaffold(
-              appBar: AppBar(title: const Text('歌词管理')),
-              body: const SafeArea(
-                child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: LyricsPage(),
-                ),
-              ),
-            ),
-          ),
-        );
-        if (mounted) _wake();
-      },
       pureStageStyle: true,
       transparentMode: true,
     );
@@ -435,11 +397,52 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                     runSpacing: 4,
                                     children: [
                                       for (final style in PureStageStyle.values)
-                                        ChoiceChip(
-                                          label: Text(style.displayName),
-                                          selected: config.style == style,
-                                          onSelected: (_) =>
+                                        TextButton(
+                                          key: ValueKey(
+                                            'stage-style-${style.name}',
+                                          ),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                config.style == style
+                                                ? Colors.white
+                                                : Colors.white60,
+                                            backgroundColor: Colors.transparent,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 9,
+                                              vertical: 8,
+                                            ),
+                                            shape:
+                                                const RoundedRectangleBorder(),
+                                          ),
+                                          onPressed: () =>
                                               settings.setStyle(style),
+                                          child: Container(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              border: Border(
+                                                bottom: BorderSide(
+                                                  width: 1.5,
+                                                  color: config.style == style
+                                                      ? Theme.of(context)
+                                                            .colorScheme
+                                                            .primary
+                                                      : Colors.transparent,
+                                                ),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              style.displayName,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight:
+                                                    config.style == style
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w400,
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       const SizedBox(width: 4),
                                       AceIconButton(
@@ -452,15 +455,6 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                             settings.setCrispWallpaper(
                                               !config.crispWallpaper,
                                             ),
-                                      ),
-                                      AceIconButton(
-                                        icon: AceIconType.importFile,
-                                        tooltip: '导入 .lrc',
-                                        size: 32,
-                                        iconSize: 15,
-                                        onPressed: playback.currentTrack == null
-                                            ? null
-                                            : _import,
                                       ),
                                       AceIconButton(
                                         icon: AceIconType.hudToggle,

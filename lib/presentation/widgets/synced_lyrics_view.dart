@@ -18,8 +18,8 @@ class SyncedLyricsView extends StatefulWidget {
     required this.activeIndex,
     required this.isLoading,
     required this.onSeekLine,
-    required this.onImportLyric,
-    required this.onManageDirectories,
+    this.onImportLyric,
+    this.onManageDirectories,
     this.pureStageStyle = false,
     this.transparentMode = false,
   });
@@ -28,7 +28,7 @@ class SyncedLyricsView extends StatefulWidget {
   final int activeIndex;
   final bool isLoading, pureStageStyle, transparentMode;
   final ValueChanged<Duration> onSeekLine;
-  final VoidCallback onImportLyric, onManageDirectories;
+  final VoidCallback? onImportLyric, onManageDirectories;
 
   @override
   State<SyncedLyricsView> createState() => _SyncedLyricsViewState();
@@ -104,6 +104,18 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     }
     final document = widget.document;
     if (document == null || document.lines.isEmpty) {
+      if (widget.onImportLyric == null && widget.onManageDirectories == null) {
+        return const Center(
+          child: Text(
+            '暂无歌词',
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: 14,
+              shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
+            ),
+          ),
+        );
+      }
       return Center(
         child: SingleChildScrollView(
           child: GlassPanel(
@@ -129,14 +141,16 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
                     spacing: 10,
                     runSpacing: 8,
                     children: [
-                      FilledButton(
-                        onPressed: widget.onImportLyric,
-                        child: const Text('导入 .lrc 歌词'),
-                      ),
-                      OutlinedButton(
-                        onPressed: widget.onManageDirectories,
-                        child: const Text('管理歌词文件夹'),
-                      ),
+                      if (widget.onImportLyric != null)
+                        FilledButton(
+                          onPressed: widget.onImportLyric,
+                          child: const Text('导入 .lrc 歌词'),
+                        ),
+                      if (widget.onManageDirectories != null)
+                        OutlinedButton(
+                          onPressed: widget.onManageDirectories,
+                          child: const Text('管理歌词文件夹'),
+                        ),
                     ],
                   ),
                 ],

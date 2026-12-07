@@ -7,6 +7,8 @@ import 'package:ace_music_player/services/wallpaper/wallpaper_service.dart';
 
 import 'dart:async';
 
+import 'package:ace_music_player/domain/models/library_sort.dart';
+
 import 'package:ace_music_player/domain/models/track.dart';
 import 'package:ace_music_player/domain/models/lyric_document.dart';
 import 'package:ace_music_player/domain/repositories/lyric_repository.dart';
@@ -47,6 +49,14 @@ class FakeLyricRepository implements LyricRepository {
 }
 
 class FakeSettingsRepository implements SettingsRepository {
+  LibrarySortConfig librarySort = const LibrarySortConfig();
+  @override
+  Future<LibrarySortConfig> loadLibrarySortConfig() async => librarySort;
+  @override
+  Future<void> saveLibrarySortConfig(LibrarySortConfig config) async {
+    librarySort = config;
+  }
+
   PureStageConfig pureStage = PureStageConfig.defaults;
   @override
   Future<PureStageConfig> loadPureStageConfig() async => pureStage;
@@ -98,6 +108,12 @@ class FakeSettingsRepository implements SettingsRepository {
 }
 
 class FakeAudioPlayerService implements AudioPlayerService {
+  final replayGainHistory = <bool>[];
+  @override
+  Future<void> setReplayGain(bool enabled) async {
+    replayGainHistory.add(enabled);
+  }
+
   String appliedFilterGraph = '';
   final filterHistory = <String>[];
   @override

@@ -1,3 +1,4 @@
+import '../../domain/models/library_sort.dart';
 import '../../domain/models/pure_stage_config.dart';
 import '../../domain/models/audio_effect_config.dart';
 import '../../domain/models/window_preferences.dart';
@@ -117,6 +118,28 @@ class SettingsRepositoryImpl implements SettingsRepository {
       jsonEncode(config.toJson()),
     )) {
       throw StateError('听歌舞台设置保存失败');
+    }
+  }
+
+  @override
+  Future<LibrarySortConfig> loadLibrarySortConfig() async {
+    try {
+      final raw = (await _factory()).getString('library.sort');
+      return raw == null
+          ? const LibrarySortConfig()
+          : LibrarySortConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return const LibrarySortConfig();
+    }
+  }
+
+  @override
+  Future<void> saveLibrarySortConfig(LibrarySortConfig config) async {
+    if (!await (await _factory()).setString(
+      'library.sort',
+      jsonEncode(config.toJson()),
+    )) {
+      throw StateError('曲库排序保存失败');
     }
   }
 

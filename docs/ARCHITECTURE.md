@@ -90,7 +90,7 @@ flowchart TD
 
 ### 4.4 播放引擎、声音润色（DSP）与状态管理
 - `AudioPlayerService` 封装 `media_kit` 的 `Player`，对外暴露只读流（`positionStream`、`durationStream`、`playingStream`、`completedStream`、`volumeStream`、`errorStream`）。
-- **本地声音修饰润色（`AudioEffectConfig`）**：通过 `libmpv` 原生 `af`（FFmpeg 核心 `lavfi` 滤镜链）实现，支持一键**原声直出（Bypass）**、风格预设、立体声扩展（`extrastereo`）、空间混响（`aecho`）、5 段图示 EQ（`equalizer`）与动态响度均衡（`dynaudnorm`），三端通用、零额外原生依赖。
+- **本地声音修饰润色（`AudioEffectConfig`）**：基于 `media_kit_libs_audio` 实机内置的 `format=format=floatp`、`lavfi=[equalizer=...]` 多段参量声场/EQ 雕塑与 `libmpv` 原生 `replaygain` 响度均衡实现，支持一键**原声直出（Bypass）**与 7 种风格预设，同时自动设置 `vid=no` / `audio-display=no` 防止内嵌封面触发视频解码异常，三端通用、零额外原生依赖。
 - 播放队列支持：**顺序播放、列表循环、单曲循环、随机播放（Fisher-Yates 洗牌，支持上一首回溯）**。
 - 记住上次播放曲目、音量、播放模式、曲库目录、音效配置、窗口模式与壁纸配置。
 

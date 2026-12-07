@@ -55,6 +55,9 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
         .then((_) async {
           if (ref.mounted) {
             await audio.setAudioFilter(buildMpvAudioFilterGraph(config));
+            await audio.setReplayGain(
+              config.enabled && config.loudnessNormalization,
+            );
           }
         })
         .catchError((Object error) => _error(error));

@@ -43,6 +43,9 @@ class MusicLibraryScanner {
       final absolute = p.normalize(p.absolute(root));
       roots[normalizeTrackPath(absolute)] = absolute;
     }
+    final excluded = previousIndex.excludedFilePaths
+        .map((path) => normalizeTrackPath(p.absolute(path)))
+        .toSet();
     final files = <String, (String, int)>{};
     final lyrics = <String, String>{};
     // Do not follow links, avoiding cycles and duplicate directory trees.
@@ -58,6 +61,7 @@ class MusicLibraryScanner {
             supportedAudioExtensions.contains(
               p.extension(entity.path).toLowerCase(),
             )) {
+          if (excluded.contains(normalizeTrackPath(entity.path))) continue;
           final stat = await entity.stat();
           if (stat.type == FileSystemEntityType.file) {
             files[normalizeTrackPath(entity.path)] = (
@@ -129,6 +133,7 @@ class MusicLibraryScanner {
       rootDirectories: roots.values.toList(),
       autoDetectedLyricDirs: lyrics.values.toList()..sort(),
       tracks: tracks,
+      excludedFilePaths: excluded.toList(),
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
   }

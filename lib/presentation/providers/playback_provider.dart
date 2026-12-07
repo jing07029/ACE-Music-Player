@@ -78,6 +78,17 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   PlaybackState build() {
     _audio = ref.read(audioPlayerServiceProvider);
     _settings = ref.read(settingsRepositoryProvider);
+    final library = ref.read(libraryProvider.notifier);
+    Future<void> guard(Set<String> ids) async {
+      if (ids.contains(state.currentTrack?.id)) await stopForFileDeletion();
+    }
+
+    library.beforeFileDeletion = guard;
+    ref.onDispose(() {
+      if (identical(library.beforeFileDeletion, guard)) {
+        library.beforeFileDeletion = null;
+      }
+    });
     void listen<T>(Stream<T> stream, void Function(T) callback) {
       final subscription = stream.listen(
         (event) {
@@ -125,6 +136,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     });
     ref.listen(libraryProvider, (previous, next) {
       if (next.isLoading || next.isScanning) return;
+      if (previous != null &&
+          identical(previous.index, next.index) &&
+          previous.isLoading == next.isLoading &&
+          previous.isScanning == next.isScanning) {
+        return;
+      }
       unawaited(
         _run(() async {
           final oldId = state.currentTrack?.id;
@@ -250,6 +267,23 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     }
     await _open(queue);
   });
+
+  /// Await the same command queue so a pending open cannot retain the file.
+  /// Let stop failures propagate to abort disk deletion safely.
+  Future<void> stopForFileDeletion() {
+    final result = _pending.then((_) async {
+      _opened = false;
+      await _audio.stop();
+      if (ref.mounted) {
+        state = state.copyWith(isPlaying: false, position: Duration.zero);
+      }
+    });
+    _pending = result.catchError((Object error) {
+      if (ref.mounted) _error(error);
+    });
+    return result;
+  }
+
   Future<void> next() => _run(() async {
     final queue = state.queue.next(isAutoComplete: false);
     if (queue != null) await _open(queue);

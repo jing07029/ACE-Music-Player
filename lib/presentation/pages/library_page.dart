@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/utils/duration_formatter.dart';
+import '../../core/utils/library_query.dart';
+import '../../domain/models/library_sort.dart';
 import '../../domain/models/track.dart';
 import '../providers/library_provider.dart';
 import '../providers/playback_provider.dart';
@@ -43,14 +45,36 @@ class LibraryPage extends ConsumerWidget {
       groups.update(track.folderName, (n) => n + 1, ifAbsent: () => 1);
     }
     final names = groups.keys.toList()..sort();
-    final tracks = state.index.tracks
-        .where(
-          (t) =>
-              !folders ||
-              state.selectedFolder == null ||
-              t.folderName == state.selectedFolder,
-        )
-        .toList();
+    final tracks = filterAndSortTracks(
+      state.index.tracks,
+      query: state.searchQuery,
+      folderName: folders ? state.selectedFolder : null,
+      sort: state.sortConfig,
+    );
+    Future<void> deleteSelected() async {
+      final count = state.selectedTrackIds.length;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('删除本地文件？'),
+          content: Text('将永久删除 $count 个本地文件，此操作无法撤销。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              key: const ValueKey('library-confirm-delete'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('永久删除'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && context.mounted) {
+        await notifier.removeSelectedTracks(deleteFiles: true);
+      }
+    }
 
     return CustomScrollView(
       slivers: [
@@ -159,6 +183,99 @@ class LibraryPage extends ConsumerWidget {
                       ),
                   ],
                 ),
+              if (state.index.tracks.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _LibrarySearch(
+                  query: state.searchQuery,
+                  onChanged: notifier.setSearchQuery,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    PopupMenuButton<LibrarySortField>(
+                      tooltip: '排序方式',
+                      onSelected: notifier.setSortField,
+                      itemBuilder: (_) => [
+                        for (final field in LibrarySortField.values)
+                          PopupMenuItem(
+                            value: field,
+                            child: Text(field.displayName),
+                          ),
+                      ],
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Text(state.sortConfig.field.displayName),
+                      ),
+                    ),
+                    TextButton(
+                      key: const ValueKey('library-sort-direction'),
+                      onPressed: notifier.toggleSortDirection,
+                      child: Text(state.sortConfig.ascending ? '升序 ↑' : '降序 ↓'),
+                    ),
+                    OutlinedButton(
+                      key: const ValueKey('library-batch-toggle'),
+                      onPressed: busy
+                          ? null
+                          : () => notifier.toggleSelectionMode(),
+                      child: Text(state.selectionMode ? '退出批量管理' : '批量管理'),
+                    ),
+                  ],
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  alignment: Alignment.topCenter,
+                  child: state.selectionMode
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text('已选 ${state.selectedTrackIds.length} 首'),
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => notifier.selectAllTracks(
+                                        tracks.map((t) => t.id),
+                                      ),
+                                child: const Text('全选'),
+                              ),
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : notifier.clearSelection,
+                                child: const Text('取消全选'),
+                              ),
+                              TextButton(
+                                onPressed:
+                                    busy || state.selectedTrackIds.isEmpty
+                                    ? null
+                                    : () => notifier.removeSelectedTracks(),
+                                child: const Text('从曲库移除'),
+                              ),
+                              TextButton(
+                                onPressed:
+                                    busy || state.selectedTrackIds.isEmpty
+                                    ? null
+                                    : deleteSelected,
+                                child: const Text('删除本地文件'),
+                              ),
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => notifier.toggleSelectionMode(false),
+                                child: const Text('完成'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
               if (state.index.rootDirectories.isNotEmpty) ...[
                 if (state.index.tracks.isEmpty) ...[
                   const SizedBox(height: 12),
@@ -273,9 +390,18 @@ class LibraryPage extends ConsumerWidget {
                     horizontal: 12,
                     vertical: 2,
                   ),
-                  selected: isSelected,
+                  selected: state.selectionMode
+                      ? state.selectedTrackIds.contains(track.id)
+                      : isSelected,
                   selectedTileColor: accent.withValues(alpha: 0.10),
-                  leading: isCurrent
+                  leading: state.selectionMode
+                      ? Checkbox(
+                          value: state.selectedTrackIds.contains(track.id),
+                          onChanged: busy
+                              ? null
+                              : (_) => notifier.toggleTrackSelection(track.id),
+                        )
+                      : isCurrent
                       ? Container(
                           width: 40,
                           height: 40,
@@ -355,12 +481,18 @@ class LibraryPage extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  onTap: () {
-                    notifier.selectTrack(track.id);
-                    ref
-                        .read(playbackProvider.notifier)
-                        .playTrack(track, queue: tracks);
-                  },
+                  onTap: busy
+                      ? null
+                      : () {
+                          if (state.selectionMode) {
+                            notifier.toggleTrackSelection(track.id);
+                            return;
+                          }
+                          notifier.selectTrack(track.id);
+                          ref
+                              .read(playbackProvider.notifier)
+                              .playTrack(track, queue: tracks);
+                        },
                 ),
               );
             },
@@ -424,5 +556,55 @@ class _HairlineRow extends StatelessWidget {
       ),
     ),
     child: Material(type: MaterialType.transparency, child: child),
+  );
+}
+
+class _LibrarySearch extends StatefulWidget {
+  const _LibrarySearch({required this.query, required this.onChanged});
+  final String query;
+  final ValueChanged<String> onChanged;
+  @override
+  State<_LibrarySearch> createState() => _LibrarySearchState();
+}
+
+class _LibrarySearchState extends State<_LibrarySearch> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.query,
+  );
+  @override
+  void didUpdateWidget(covariant _LibrarySearch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_controller.text != widget.query) {
+      _controller.text = widget.query;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: const ValueKey('library-search-input'),
+    controller: _controller,
+    onChanged: widget.onChanged,
+    decoration: InputDecoration(
+      hintText: '搜索歌名 / 歌手 / 专辑',
+      isDense: true,
+      filled: false,
+      border: const OutlineInputBorder(borderRadius: BorderRadius.zero),
+      suffixIcon: widget.query.isEmpty
+          ? null
+          : IconButton(
+              tooltip: '清除搜索',
+              icon: const AceIcon(AceIconType.close, size: 14),
+              onPressed: () {
+                _controller.clear();
+                widget.onChanged('');
+              },
+            ),
+    ),
   );
 }

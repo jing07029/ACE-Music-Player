@@ -74,17 +74,34 @@ void main() {
     expect(buildMpvAudioFilterGraph(AudioEffectConfig(stereoWidth: 2)), '');
     expect(graph(), '');
     expect(graph(width: 1.01, eq: [0.09], reverb: 0.01), '');
-    expect(graph(width: 1.25), 'lavfi=[extrastereo=m=1.25]');
+    expect(graph(loud: true), '');
     expect(
       graph(eq: [2, 0, -1]),
-      'lavfi=[equalizer=f=60:t=q:w=1.41:g=2.0,equalizer=f=910:t=q:w=1.41:g=-1.0]',
+      'format=format=floatp,lavfi=[equalizer=f=60:t=q:w=1.41:g=2.0,equalizer=f=910:t=q:w=1.41:g=-1.0]',
     );
-    expect(graph(reverb: 0.5), 'lavfi=[aecho=0.88:0.86:37|67:0.19|0.10]');
-    expect(graph(loud: true), 'lavfi=[dynaudnorm=f=150:g=15:p=0.90]');
     expect(
-      graph(width: 1.25, eq: [2], reverb: 0.5, loud: true),
-      'lavfi=[extrastereo=m=1.25,equalizer=f=60:t=q:w=1.41:g=2.0,aecho=0.88:0.86:37|67:0.19|0.10,dynaudnorm=f=150:g=15:p=0.90]',
+      graph(width: 0),
+      startsWith('format=format=floatp:channels=mono,lavfi=[equalizer='),
     );
+    for (final preset in AudioEffectPreset.values) {
+      final result = buildMpvAudioFilterGraph(
+        AudioEffectConfig.forPreset(preset),
+      );
+      expect(result, isNot(contains('extrastereo')));
+      expect(result, isNot(contains('aecho')));
+      expect(result, isNot(contains('dynaudnorm')));
+      expect(result, isNot(contains('aresample')));
+      if (result.isNotEmpty) {
+        expect(result, startsWith('format=format=floatp'));
+        expect(result, contains('lavfi=[equalizer='));
+      }
+    }
+    expect(graph(width: 1.25), contains('equalizer=f=10000'));
+    expect(graph(reverb: 0.5), contains('equalizer=f=160'));
+    final extreme = graph(width: 2.5, eq: [12, -12, 12, -12, 12], reverb: 1);
+    for (final gain in RegExp(r'g=(-?[0-9.]+)').allMatches(extreme)) {
+      expect(double.parse(gain[1]!), inInclusiveRange(-12, 12));
+    }
   });
   test(
     'window values and settings persistence, corrupt data fallback',

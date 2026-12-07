@@ -33,10 +33,13 @@ void main() {
       addTearDown(audio.dispose);
       container.read(audioEffectProvider);
       await Future<void>.delayed(Duration.zero);
-      expect(audio.appliedFilterGraph, 'lavfi=[extrastereo=m=1.25]');
+      expect(
+        audio.appliedFilterGraph,
+        contains('format=format=floatp,lavfi=[equalizer='),
+      );
       final notifier = container.read(audioEffectProvider.notifier);
       await notifier.applyPreset(AudioEffectPreset.concertHall);
-      expect(audio.appliedFilterGraph, contains('aecho='));
+      expect(audio.appliedFilterGraph, contains('equalizer=f=160'));
       await notifier.setStereoWidth(1.5);
       await notifier.setSpatialReverb(0.5);
       await notifier.setLoudnessNormalization(true);
@@ -44,10 +47,11 @@ void main() {
       final state = container.read(audioEffectProvider).config;
       expect(state.preset, AudioEffectPreset.custom);
       expect(audio.appliedFilterGraph, contains('equalizer=f=14000'));
-      expect(audio.appliedFilterGraph, contains('dynaudnorm='));
+      expect(audio.replayGainHistory.last, true);
       expect(settings.audioEffect, state);
       await notifier.setEnabled(false);
       expect(audio.appliedFilterGraph, '');
+      expect(audio.replayGainHistory.last, false);
       await notifier.reset();
       expect(settings.audioEffect, AudioEffectConfig.defaults);
       expect(() => notifier.setEqBand(5, 1), throwsRangeError);
@@ -74,7 +78,7 @@ void main() {
       await Future.wait([first, last]);
       expect(c.read(audioEffectProvider).config.stereoWidth, 2);
       expect(settings.audioEffect.stereoWidth, 2);
-      expect(audio.appliedFilterGraph, contains('extrastereo=m=2.00'));
+      expect(audio.appliedFilterGraph, contains('equalizer=f=10000'));
     },
   );
 }

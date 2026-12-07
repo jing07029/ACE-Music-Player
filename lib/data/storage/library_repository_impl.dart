@@ -16,6 +16,41 @@ class LibraryRepositoryImpl implements LibraryRepository {
     this.directory,
     this.scanner = const MusicLibraryScanner(),
   });
+
+  /// Failures are retained for callers to surface; other files still proceed.
+  final Map<String, String> deletionErrors = {};
+  @override
+  Future<LibraryIndex> removeTracks(
+    Set<String> trackIds, {
+    bool deleteFiles = false,
+  }) => _exclusive(() async {
+    deletionErrors.clear();
+    final old = await loadIndex();
+    final excluded = old.excludedFilePaths.toSet();
+    for (final track in old.tracks.where((t) => trackIds.contains(t.id))) {
+      final key = normalizeTrackPath(p.absolute(track.filePath));
+      if (!deleteFiles) {
+        excluded.add(key);
+      } else {
+        try {
+          final file = File(track.filePath);
+          if (await file.exists()) await file.delete();
+        } catch (error) {
+          deletionErrors[track.filePath] = error.toString();
+          // Keep failed deletions hidden too, so a rescan cannot resurrect them.
+          excluded.add(key);
+        }
+      }
+    }
+    return _save(
+      old.copyWith(
+        tracks: old.tracks.where((t) => !trackIds.contains(t.id)).toList(),
+        excludedFilePaths: excluded.toList(),
+        updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  });
+
   final Directory? directory;
   final MusicLibraryScanner scanner;
   Future<Directory>? _resolvedDirectory;

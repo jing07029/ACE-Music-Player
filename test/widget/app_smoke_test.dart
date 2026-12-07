@@ -29,6 +29,18 @@ class MemoryLibraryRepository implements LibraryRepository {
   LibraryIndex index;
   Completer<LibraryIndex>? pendingScan;
   bool fail = false;
+  bool? lastDeleteFiles;
+  @override
+  Future<LibraryIndex> removeTracks(
+    Set<String> ids, {
+    bool deleteFiles = false,
+  }) async {
+    lastDeleteFiles = deleteFiles;
+    return index = index.copyWith(
+      tracks: index.tracks.where((t) => !ids.contains(t.id)).toList(),
+    );
+  }
+
   @override
   Future<LibraryIndex> loadIndex() async => index;
   @override
@@ -89,7 +101,7 @@ void main() {
                   400,
                   (i) => sampleTrack(
                     id: '$i',
-                    title: 'Track $i',
+                    title: 'Track ${i.toString().padLeft(3, '0')}',
                   ).copyWith(coverCachePath: null),
                 ),
               ),
@@ -105,10 +117,12 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('track-399')),
       1500,
-      scrollable: find.descendant(
-        of: find.byType(CustomScrollView),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
       maxScrolls: 40,
     );
     expect(find.byKey(const ValueKey('track-399')), findsOneWidget);
