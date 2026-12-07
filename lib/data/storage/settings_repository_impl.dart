@@ -14,6 +14,21 @@ class SettingsRepositoryImpl implements SettingsRepository {
   }) : _factory = preferencesFactory ?? SharedPreferences.getInstance;
   final Future<SharedPreferences> Function() _factory;
   @override
+  Future<List<String>> loadLyricDirectories() async => List<String>.of(
+    (await _factory()).getStringList('lyrics.directories') ?? [],
+  );
+
+  @override
+  Future<void> saveLyricDirectories(List<String> directories) async {
+    if (!await (await _factory()).setStringList(
+      'lyrics.directories',
+      directories,
+    )) {
+      throw StateError('歌词目录保存失败');
+    }
+  }
+
+  @override
   Future<WallpaperConfig> loadWallpaperConfig() async {
     try {
       final raw = (await _factory()).getString('wallpaper.config');

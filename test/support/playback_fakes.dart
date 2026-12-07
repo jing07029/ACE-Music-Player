@@ -8,6 +8,15 @@ import 'package:ace_music_player/domain/repositories/settings_repository.dart';
 import 'package:ace_music_player/domain/models/playback_preferences.dart';
 
 class FakeSettingsRepository implements SettingsRepository {
+  List<String> lyricDirectories = [];
+  @override
+  Future<List<String>> loadLyricDirectories() async =>
+      List.of(lyricDirectories);
+  @override
+  Future<void> saveLyricDirectories(List<String> directories) async {
+    lyricDirectories = List.of(directories);
+  }
+
   WallpaperConfig wallpaper = WallpaperConfig.defaults;
   @override
   Future<WallpaperConfig> loadWallpaperConfig() async => wallpaper;
