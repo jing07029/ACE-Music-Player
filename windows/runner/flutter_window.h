@@ -5,6 +5,7 @@
 #include <flutter/flutter_view_controller.h>
 
 #include <memory>
+#include <shellapi.h>
 #include <flutter/method_channel.h>
 #include <flutter/encodable_value.h>
 
@@ -25,6 +26,11 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void RefreshFlutterView();
+  void CreateTrayIcon();
+  NOTIFYICONDATAW tray_icon_ = {};
+  bool quit_requested_ = false;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> audio_sessions_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> mini_channel_;
   bool intercept_minimize_ = false;
   bool mini_always_on_top_ = false;

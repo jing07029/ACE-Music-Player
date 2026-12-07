@@ -47,13 +47,28 @@ class AudioSignalPath {
     this.dspActive = false,
     this.replayGainActive = false,
     this.softwareVolumeActive = false,
+    this.smartExclusiveHint,
     this.verdict = AudioSignalVerdict.idle,
     this.detail = '等待音频输出',
   });
+  final String? smartExclusiveHint;
   final AudioFormatSnapshot source, output;
   final String driver, deviceName, detail;
   final bool exclusiveActive, dspActive, replayGainActive, softwareVolumeActive;
   final AudioSignalVerdict verdict;
+  AudioSignalPath withSmartExclusiveHint(String? hint) => AudioSignalPath(
+    source: source,
+    output: output,
+    driver: driver,
+    deviceName: deviceName,
+    exclusiveActive: exclusiveActive,
+    dspActive: dspActive,
+    replayGainActive: replayGainActive,
+    softwareVolumeActive: softwareVolumeActive,
+    verdict: verdict,
+    detail: detail,
+    smartExclusiveHint: hint,
+  );
   factory AudioSignalPath.evaluate({
     required AudioFormatSnapshot source,
     required AudioFormatSnapshot output,

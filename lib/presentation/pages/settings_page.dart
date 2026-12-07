@@ -92,7 +92,7 @@ class SettingsPage extends ConsumerWidget {
           max: max,
           divisions: divisions,
           label: label,
-          onChanged: config.exclusiveAudioMode ? null : change,
+          onChanged: audio.effectiveExclusiveActive ? null : change,
         ),
       ],
     );
@@ -152,9 +152,21 @@ class SettingsPage extends ConsumerWidget {
                     color: Colors.white.withValues(alpha: 0.78),
                   ),
                 ),
+                if (audio.smartExclusiveHint != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Text(
+                      audio.smartExclusiveHint!,
+                      key: const ValueKey('smart-exclusive-hint'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: accent.withValues(alpha: 0.92),
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 4),
                 Text(
-                  '128-tap 高精度重采样 · 自动防削波余量 -${computeDspHeadroomDb(config).toStringAsFixed(1)} dB${config.exclusiveAudioMode ? '（独占旁路）' : (config.enabled ? '' : '（原声直出零滤波）')}',
+                  '128-tap 高精度重采样 · 自动防削波余量 -${computeDspHeadroomDb(config, exclusiveActive: audio.effectiveExclusiveActive).toStringAsFixed(1)} dB${audio.effectiveExclusiveActive ? '（独占旁路）' : (config.enabled ? '' : '（原声直出零滤波）')}',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontFamily: 'monospace',
@@ -191,41 +203,59 @@ class SettingsPage extends ConsumerWidget {
               if (value != null) effects.setAudioDevice(value);
             },
           ),
-          SwitchListTile(
+          Wrap(
             key: const ValueKey('audio-exclusive-mode'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('WASAPI 独占直通输出（Bit-Perfect 无损）'),
-            subtitle: Text(
-              Platform.isWindows
-                  ? '仅 Windows 有线耳机/DAC 推荐开启：绕过系统混音器以原始采样率直出，开启期间其他软件将静音'
-                  : '仅 Windows 支持独占输出',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.52),
-              ),
-            ),
-            value: config.exclusiveAudioMode,
-            onChanged: Platform.isWindows
-                ? effects.setExclusiveAudioMode
-                : null,
-          ),
-          if (config.exclusiveAudioMode) ...[
-            SwitchListTile(
-              key: const ValueKey('audio-exclusive-softvol'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('独占模式下允许软件音量调节'),
-              subtitle: Text(
-                config.exclusiveSoftwareVolume
-                    ? '软件音量会改变音频采样值，无法逐位直通'
-                    : '硬件直通 100% 满音量，逐位零损耗',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.52),
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (mode, label, key) in [
+                (AudioExclusiveMode.off, '共享混音', 'audio-exclusive-off'),
+                (
+                  AudioExclusiveMode.autoWhenSolo,
+                  '智能自动独占',
+                  'audio-exclusive-auto',
                 ),
-              ),
-              value: config.exclusiveSoftwareVolume,
-              onChanged: effects.setExclusiveSoftwareVolume,
+                (AudioExclusiveMode.always, '始终强制独占', 'audio-exclusive-always'),
+              ])
+                ChoiceChip(
+                  key: ValueKey(key),
+                  label: Text(label),
+                  selected: config.exclusiveMode == mode,
+                  onSelected: Platform.isWindows
+                      ? (_) => effects.setExclusiveMode(mode)
+                      : null,
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            Platform.isWindows
+                ? '共享混音可同时发声并使用均衡器；智能自动独占仅在本软件发声时直通，其他软件发声或暂停时自动共享共存；始终强制独占会锁定 WASAPI 输出。'
+                : '仅 Windows 支持独占输出',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.white.withValues(alpha: 0.52),
             ),
+          ),
+          const SizedBox(height: 4),
+          if (audio.effectiveExclusiveActive) ...[
+            if (config.exclusiveMode == AudioExclusiveMode.always)
+              SwitchListTile(
+                key: const ValueKey('audio-exclusive-softvol'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('独占模式下允许软件音量调节'),
+                subtitle: Text(
+                  config.exclusiveSoftwareVolume
+                      ? '软件音量会改变音频采样值，无法逐位直通'
+                      : '硬件直通 100% 满音量，逐位零损耗',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.52),
+                  ),
+                ),
+                value: config.exclusiveSoftwareVolume,
+                onChanged: effects.setExclusiveSoftwareVolume,
+              ),
             Container(
               margin: const EdgeInsets.symmetric(vertical: 8),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
@@ -237,7 +267,7 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ),
               child: Text(
-                'Hi-Fi WASAPI 独占直通中：全部均衡器与音效处理已自动旁路以保证逐位无损（关闭上方独占开关后可启用均衡器）',
+                'Hi-Fi WASAPI 独占直通中：全部均衡器与音效处理已自动旁路以保证逐位无损（切回共享混音后可启用均衡器）',
                 style: TextStyle(
                   fontSize: 12,
                   color: Colors.white.withValues(alpha: 0.85),
@@ -256,12 +286,14 @@ class SettingsPage extends ConsumerWidget {
               ),
             ),
             value: config.enabled,
-            onChanged: config.exclusiveAudioMode ? null : effects.setEnabled,
+            onChanged: audio.effectiveExclusiveActive
+                ? null
+                : effects.setEnabled,
           ),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: config.exclusiveAudioMode ? null : effects.reset,
+              onPressed: audio.effectiveExclusiveActive ? null : effects.reset,
               child: const Text('重置默认'),
             ),
           ),
@@ -274,7 +306,7 @@ class SettingsPage extends ConsumerWidget {
                   key: ValueKey(preset.storageKey),
                   label: Text(preset.displayName),
                   selected: config.preset == preset,
-                  onSelected: config.exclusiveAudioMode
+                  onSelected: audio.effectiveExclusiveActive
                       ? null
                       : (_) => effects.applyPreset(preset),
                 ),
@@ -285,7 +317,7 @@ class SettingsPage extends ConsumerWidget {
             contentPadding: EdgeInsets.zero,
             title: const Text('动态响度均衡（ReplayGain）'),
             value: config.loudnessNormalization,
-            onChanged: config.exclusiveAudioMode
+            onChanged: audio.effectiveExclusiveActive
                 ? null
                 : effects.setLoudnessNormalization,
           ),

@@ -17,6 +17,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  {
   flutter::DartProject project(L"data");
 
   std::vector<std::string> command_line_arguments =
@@ -33,11 +34,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   window.SetQuitOnClose(true);
 
   ::MSG msg;
-  while (::GetMessage(&msg, nullptr, 0, 0)) {
+  while (::GetMessage(&msg, nullptr, 0, 0) > 0) {
     ::TranslateMessage(&msg);
     ::DispatchMessage(&msg);
   }
 
+  } // Destroy the Flutter engine and window before releasing COM.
   ::CoUninitialize();
-  return EXIT_SUCCESS;
+  ::ExitProcess(EXIT_SUCCESS);
 }

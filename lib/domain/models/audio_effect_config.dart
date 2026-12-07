@@ -1,3 +1,12 @@
+enum AudioExclusiveMode {
+  off('共享混音模式'),
+  autoWhenSolo('智能自动独占（仅本软件发声时无损直通）'),
+  always('始终强制 WASAPI 独占');
+
+  const AudioExclusiveMode(this.displayName);
+  final String displayName;
+}
+
 const eqBandFrequencies = [
   31,
   62,
@@ -47,7 +56,8 @@ double _bounded(double v, double min, double max, double fallback) =>
 class AudioEffectConfig {
   AudioEffectConfig({
     this.enabled = false,
-    this.exclusiveAudioMode = false,
+    bool exclusiveAudioMode = false,
+    AudioExclusiveMode? exclusiveMode,
     this.audioDeviceId = 'auto',
     this.exclusiveSoftwareVolume = false,
     this.preset = AudioEffectPreset.pureDirect,
@@ -55,7 +65,12 @@ class AudioEffectConfig {
     double spatialReverb = 0,
     this.loudnessNormalization = false,
     List<double> eqGains = const [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  }) : stereoWidth = _bounded(stereoWidth, 0, 2.5, 1),
+  }) : exclusiveMode =
+           exclusiveMode ??
+           (exclusiveAudioMode
+               ? AudioExclusiveMode.always
+               : AudioExclusiveMode.off),
+       stereoWidth = _bounded(stereoWidth, 0, 2.5, 1),
        spatialReverb = _bounded(spatialReverb, 0, 1, 0),
        eqGains = List.unmodifiable(
          List.generate(
@@ -64,10 +79,9 @@ class AudioEffectConfig {
          ),
        );
   static final defaults = AudioEffectConfig();
-  final bool enabled,
-      loudnessNormalization,
-      exclusiveAudioMode,
-      exclusiveSoftwareVolume;
+  final bool enabled, loudnessNormalization, exclusiveSoftwareVolume;
+  final AudioExclusiveMode exclusiveMode;
+  bool get exclusiveAudioMode => exclusiveMode != AudioExclusiveMode.off;
   final String audioDeviceId;
   final AudioEffectPreset preset;
   final double stereoWidth, spatialReverb;
@@ -97,6 +111,7 @@ class AudioEffectConfig {
   AudioEffectConfig copyWith({
     bool? enabled,
     bool? exclusiveAudioMode,
+    AudioExclusiveMode? exclusiveMode,
     String? audioDeviceId,
     bool? exclusiveSoftwareVolume,
     AudioEffectPreset? preset,
@@ -109,7 +124,13 @@ class AudioEffectConfig {
     exclusiveSoftwareVolume:
         exclusiveSoftwareVolume ?? this.exclusiveSoftwareVolume,
     enabled: enabled ?? this.enabled,
-    exclusiveAudioMode: exclusiveAudioMode ?? this.exclusiveAudioMode,
+    exclusiveMode:
+        exclusiveMode ??
+        (exclusiveAudioMode == null
+            ? this.exclusiveMode
+            : (exclusiveAudioMode
+                  ? AudioExclusiveMode.always
+                  : AudioExclusiveMode.off)),
     preset:
         preset ??
         ((stereoWidth != null ||
@@ -128,6 +149,7 @@ class AudioEffectConfig {
     'exclusiveSoftwareVolume': exclusiveSoftwareVolume,
     'enabled': enabled,
     'exclusiveAudioMode': exclusiveAudioMode,
+    'exclusiveMode': exclusiveMode.name,
     'preset': preset.storageKey,
     'stereoWidth': stereoWidth,
     'spatialReverb': spatialReverb,
@@ -142,7 +164,14 @@ class AudioEffectConfig {
             ? json['audioDeviceId']
             : 'auto',
         exclusiveSoftwareVolume: json['exclusiveSoftwareVolume'] == true,
-        exclusiveAudioMode: json['exclusiveAudioMode'] == true,
+        exclusiveMode: json.containsKey('exclusiveMode')
+            ? AudioExclusiveMode.values.firstWhere(
+                (m) => m.name == json['exclusiveMode'],
+                orElse: () => AudioExclusiveMode.off,
+              )
+            : (json['exclusiveAudioMode'] == true
+                  ? AudioExclusiveMode.always
+                  : AudioExclusiveMode.off),
         enabled: json['enabled'] is bool ? json['enabled'] : false,
         preset: AudioEffectPreset.fromStorageKey(
           json['preset'] is String ? json['preset'] : null,
@@ -175,7 +204,7 @@ class AudioEffectConfig {
       audioDeviceId == other.audioDeviceId &&
       exclusiveSoftwareVolume == other.exclusiveSoftwareVolume &&
       enabled == other.enabled &&
-      exclusiveAudioMode == other.exclusiveAudioMode &&
+      exclusiveMode == other.exclusiveMode &&
       preset == other.preset &&
       stereoWidth == other.stereoWidth &&
       spatialReverb == other.spatialReverb &&
@@ -184,7 +213,7 @@ class AudioEffectConfig {
   @override
   int get hashCode => Object.hash(
     enabled,
-    exclusiveAudioMode,
+    exclusiveMode,
     preset,
     stereoWidth,
     spatialReverb,

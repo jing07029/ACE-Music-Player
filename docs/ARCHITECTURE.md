@@ -90,7 +90,7 @@ flowchart TD
 
 ### 4.4 播放引擎、声音润色（DSP）与歌单队列
 - `AudioPlayerService` 封装 `media_kit` 的 `Player`，对外暴露只读流（`positionStream`、`durationStream`、`playingStream`、`completedStream`、`volumeStream`、`errorStream`）。
-- **Hi-Fi WASAPI 独占直通与实时信号路径（参考 `folia-major`）**：通过 `AudioSignalPath` / `AudioOutputDevice` 实时观测 `audio-params`、`audio-out-params`、`current-ao` 与 `audio-device-list`；开启 Windows WASAPI 独占直通（`audio-exclusive=yes`）时与均衡器严格互斥，自动旁路所有滤镜与 ReplayGain 并默认锁定硬件满音量（`volume=100`），实时诚实裁决 `Bit-Perfect 原生逐位无损` / `WASAPI 独占（设备采样率适配）` / `经过系统共享混音器（非独占无损）` / `10 段均衡器调音处理中`。
+- **Hi-Fi WASAPI 独占直通、智能自动独占与实时信号路径（参考 `folia-major`）**：通过 `AudioSignalPath` / `AudioOutputDevice` 实时观测 `audio-params`、`audio-out-params`、`current-ao` 与 `audio-device-list`，支持三态模式（`共享混音` / `智能自动独占` / `始终强制独占`）：在「智能自动独占」下，Windows Runner 通过 Core Audio API（`IAudioSessionManager2` + `IAudioMeterInformation`）周期监测其他软件音频会话，仅当本软件为当前唯一发声软件（防抖确认）时自动切换至 WASAPI 独占直通并旁路全部滤镜与 ReplayGain；一旦检测到其他软件发声/请求音频或本软件暂停，立即退回共享模式共存；实时诚实裁决 `Bit-Perfect 原生逐位无损` / `WASAPI 独占（设备采样率适配）` / `经过系统共享混音器（非独占无损）` / `10 段均衡器调音处理中`。
 - **10 段 ISO 倍频程参量均衡器（`AudioEffectConfig`）**：参考 `folia-major` 采用 `31Hz ~ 16kHz` 标准 10 段 1-Octave（`t=o:w=1.0`）64 位双精度浮点 `format=format=doublep,lavfi=[equalizer=...]` 与 8 套专业预设，配合 `computeDspHeadroomDb` 温和动态余量保护与 `replaygain-clip=no`，同时保持 `cache=no`、`audio-buffer=0.5`、`audio-pitch-correction=no`、`gapless-audio=yes`、`audio-stream-silence=yes`、`audio-swresample-o=filter_size=128,...` 与 `vid=no` / `audio-display=no`。
 - **本地歌单与播放队列**：通过 `Playlist` / `PlaylistRepository` 原子持久化本地自定义歌单，支持手动拖拽/上下移重排、6 维度字段升降序排序与一键固化顺序；播放队列支持**顺序播放、列表循环、单曲循环、随机播放（Fisher-Yates 洗牌，支持上一首回溯）**及整歌单顺序/随机直播。
 - 记住上次播放曲目、音量、播放模式、曲库目录、歌单列表、音效配置、窗口模式与壁纸配置。

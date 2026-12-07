@@ -29,7 +29,11 @@ abstract final class PlatformService {
   }
 }
 
+enum TrayAction { restore, togglePlayPause, nextTrack, toggleMini, quit }
+
 abstract interface class DesktopWindowController {
+  Stream<TrayAction> get trayActionStream;
+  Future<void> restore();
   bool get isDesktop;
   Stream<void> get closeRequestedStream;
   Stream<void> get minimizeRequestedStream;
@@ -56,9 +60,29 @@ class NativeDesktopWindowController implements DesktopWindowController {
       _miniChannel.setMethodCallHandler((call) async {
         if (call.method == 'onMinimizeRequested') _minimizeRequests.add(null);
         if (call.method == 'onCloseRequested') _closeRequests.add(null);
+        final action = switch (call.method) {
+          'onTrayRestoreRequested' => TrayAction.restore,
+          'onTrayTogglePlayPause' => TrayAction.togglePlayPause,
+          'onTrayNextTrack' => TrayAction.nextTrack,
+          'onTrayToggleMini' => TrayAction.toggleMini,
+          'onTrayQuitRequested' || 'onForceQuitRequested' => TrayAction.quit,
+          _ => null,
+        };
+        if (action != null) _trayActions.add(action);
       });
     }
   }
+  final _trayActions = StreamController<TrayAction>.broadcast(sync: true);
+  @override
+  Stream<TrayAction> get trayActionStream => _trayActions.stream;
+  @override
+  Future<void> restore() async {
+    if (!isDesktop) return;
+    if (_window.isMinimized) _window.restore();
+    _window.show();
+    _window.focus();
+  }
+
   static const _miniChannel = MethodChannel('ace_music_player/desktop_mini');
   final _minimizeRequests = StreamController<void>.broadcast(sync: true);
   @override
@@ -83,6 +107,7 @@ class NativeDesktopWindowController implements DesktopWindowController {
 
   void dispose() {
     if (Platform.isWindows) _miniChannel.setMethodCallHandler(null);
+    unawaited(_trayActions.close());
     unawaited(_closeRequests.close());
     unawaited(_minimizeRequests.close());
   }

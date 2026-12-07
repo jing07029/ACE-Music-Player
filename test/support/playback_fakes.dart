@@ -1,3 +1,5 @@
+import 'package:ace_music_player/core/platform/audio_session_monitor.dart';
+import 'package:ace_music_player/core/utils/smart_exclusive_arbiter.dart';
 import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 import 'package:ace_music_player/domain/models/pure_stage_config.dart';
 import 'package:ace_music_player/domain/models/audio_effect_config.dart';
@@ -254,6 +256,14 @@ class FakeWallpaperService implements WallpaperService {
 }
 
 class FakeDesktopWindowController implements DesktopWindowController {
+  final trayActions = StreamController<TrayAction>.broadcast(sync: true);
+  @override
+  Stream<TrayAction> get trayActionStream => trayActions.stream;
+  @override
+  Future<void> restore() async {
+    calls.add('restore');
+  }
+
   final minimizeRequests = StreamController<void>.broadcast(sync: true);
   @override
   Stream<void> get minimizeRequestedStream => minimizeRequests.stream;
@@ -346,5 +356,19 @@ class FakeDesktopWindowController implements DesktopWindowController {
   @override
   Future<void> close() async {
     if (isDesktop) calls.add('close');
+  }
+}
+
+class FakeAudioSessionMonitor implements AudioSessionMonitor {
+  OtherAudioSessionsSnapshot snapshot = const OtherAudioSessionsSnapshot();
+  int queries = 0;
+  String? deviceId;
+  @override
+  Future<OtherAudioSessionsSnapshot> queryOtherActiveSessions({
+    String? audioDeviceId,
+  }) async {
+    queries++;
+    deviceId = audioDeviceId;
+    return snapshot;
   }
 }

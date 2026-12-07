@@ -1,3 +1,4 @@
+import 'package:ace_music_player/core/utils/smart_exclusive_arbiter.dart';
 import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 
 import 'dart:async';
@@ -17,6 +18,68 @@ class DelayedEffects extends FakeSettingsRepository {
 }
 
 void main() {
+  testWidgets(
+    'smart mode promotes, yields, restores DSP, pauses and stops polling',
+    (tester) async {
+      final audio = FakeAudioPlayerService();
+      final monitor = FakeAudioSessionMonitor();
+      final c = ProviderContainer(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          audioSessionMonitorProvider.overrideWithValue(monitor),
+          settingsRepositoryProvider.overrideWithValue(
+            FakeSettingsRepository(),
+          ),
+        ],
+      );
+      final n = c.read(audioEffectProvider.notifier);
+      await tester.pump();
+      await n.applyPreset(AudioEffectPreset.bassBoost);
+      await n.setAudioDevice('wasapi/dac');
+      await n.setExclusiveMode(AudioExclusiveMode.autoWhenSolo);
+      audio.playing.add(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(c.read(audioEffectProvider).effectiveExclusiveActive, true);
+      expect(audio.appliedFilterGraph, isEmpty);
+      expect(audio.softwareVolumeHistory.last, false);
+      expect(monitor.deviceId, 'wasapi/dac');
+      final transitions = audio.exclusiveHistory.length;
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(audio.exclusiveHistory.length, transitions);
+      monitor.snapshot = const OtherAudioSessionsSnapshot(
+        activeUnmutedPids: {21},
+        activeAppNames: ['chrome.exe'],
+      );
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
+      expect(audio.appliedFilterGraph, isNotEmpty);
+      expect(audio.headroomHistory.last, greaterThan(0));
+      expect(
+        c.read(audioEffectProvider).smartExclusiveHint,
+        contains('chrome.exe'),
+      );
+      monitor.snapshot = const OtherAudioSessionsSnapshot();
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(c.read(audioEffectProvider).effectiveExclusiveActive, true);
+      audio.playing.add(false);
+      await tester.pump();
+      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
+      expect(audio.exclusiveHistory.last, false);
+      await n.setExclusiveMode(AudioExclusiveMode.off);
+      final queries = monitor.queries;
+      await tester.pump(const Duration(seconds: 3));
+      expect(monitor.queries, queries);
+      await n.setExclusiveMode(AudioExclusiveMode.autoWhenSolo);
+      c.dispose();
+      await tester.pump(const Duration(seconds: 3));
+      expect(monitor.queries, queries);
+      await audio.dispose();
+    },
+  );
   test(
     'live streams survive config changes and unsubscribe on disposal',
     () async {

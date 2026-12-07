@@ -47,6 +47,10 @@ class WindowNotifier extends Notifier<WindowState> {
       unawaited(minimize());
     });
     ref.onDispose(() => unawaited(minimizeSubscription.cancel()));
+    final tray = _controller.trayActionStream.listen((action) {
+      unawaited(_handleTray(action));
+    });
+    ref.onDispose(() => unawaited(tray.cancel()));
     final revision = _revision;
     _pending = Future.microtask(() async {
       try {
@@ -198,7 +202,37 @@ class WindowNotifier extends Notifier<WindowState> {
     }
   });
   Future<void> startMiniDrag() => _run(_controller.startMiniDrag);
-  Future<void> forceClose() => _run(_controller.forceClose);
+  Future<void> _handleTray(TrayAction action) async {
+    switch (action) {
+      case TrayAction.restore:
+        await exitDesktopMiniMode();
+        await _run(_controller.restore);
+      case TrayAction.togglePlayPause:
+        await ref.read(playbackProvider.notifier).togglePlayPause();
+      case TrayAction.nextTrack:
+        await ref.read(playbackProvider.notifier).next();
+      case TrayAction.toggleMini:
+        if (state.isDesktopMiniMode) {
+          await exitDesktopMiniMode();
+        } else {
+          await enterDesktopMiniMode();
+        }
+      case TrayAction.quit:
+        await forceClose();
+    }
+  }
+
+  Future<void> forceClose() => _run(() async {
+    try {
+      await ref
+          .read(audioPlayerServiceProvider)
+          .stop()
+          .timeout(const Duration(milliseconds: 300));
+    } catch (_) {
+      // Native process termination remains the fallback if audio is unresponsive.
+    }
+    await _controller.forceClose();
+  });
   Future<void> close() =>
       state.preferences.minimizeToDesktopWidgetOnClose &&
           !state.isDesktopMiniMode

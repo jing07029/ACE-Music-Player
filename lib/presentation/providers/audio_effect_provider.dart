@@ -1,3 +1,5 @@
+import '../../core/platform/audio_session_monitor.dart';
+import '../../core/utils/smart_exclusive_arbiter.dart';
 import '../../domain/models/audio_signal_path.dart';
 
 import 'dart:async';
@@ -8,6 +10,10 @@ import '../../core/utils/audio_filter_builder.dart';
 import '../../domain/models/audio_effect_config.dart';
 import 'playback_provider.dart';
 
+final audioSessionMonitorProvider = Provider<AudioSessionMonitor>(
+  (ref) => NativeAudioSessionMonitor(),
+);
+
 final audioEffectProvider =
     NotifierProvider<AudioEffectNotifier, AudioEffectState>(
       AudioEffectNotifier.new,
@@ -17,9 +23,16 @@ class AudioEffectState {
   AudioEffectState({
     AudioEffectConfig? config,
     this.errorMessage,
-    this.signalPath = const AudioSignalPath(),
+    this.effectiveExclusiveActive = false,
+    this.smartExclusiveHint,
+    AudioSignalPath signalPath = const AudioSignalPath(),
     this.audioDevices = const [AudioOutputDevice.auto],
-  }) : config = config ?? AudioEffectConfig.defaults;
+  }) : config = config ?? AudioEffectConfig.defaults,
+       signalPath = smartExclusiveHint == signalPath.smartExclusiveHint
+           ? signalPath
+           : signalPath.withSmartExclusiveHint(smartExclusiveHint);
+  final bool effectiveExclusiveActive;
+  final String? smartExclusiveHint;
   final AudioSignalPath signalPath;
   final List<AudioOutputDevice> audioDevices;
   final AudioEffectConfig config;
@@ -28,6 +41,78 @@ class AudioEffectState {
 
 class AudioEffectNotifier extends Notifier<AudioEffectState> {
   int _revision = 0;
+  Timer? _timer;
+  final _arbiter = SmartExclusiveArbiter();
+  bool _querying = false;
+  int _monitorGeneration = 0;
+  bool? _appliedExclusive;
+  String? _appliedDevice;
+  bool? _appliedSoftwareVolume;
+
+  void _configureMonitor() {
+    _timer?.cancel();
+    _timer = null;
+    ++_monitorGeneration;
+    _arbiter.reset();
+    if (state.config.exclusiveMode == AudioExclusiveMode.autoWhenSolo) {
+      _timer = Timer.periodic(
+        const Duration(milliseconds: 900),
+        (_) => unawaited(_tick()),
+      );
+    }
+  }
+
+  Future<void> _tick({bool playbackChanged = false}) async {
+    if (!ref.mounted ||
+        state.config.exclusiveMode != AudioExclusiveMode.autoWhenSolo) {
+      return;
+    }
+    if (playbackChanged) ++_monitorGeneration;
+    final playing = ref.read(playbackProvider).isPlaying;
+    if (_querying && playing) return;
+    final generation = _monitorGeneration;
+    final revision = _revision;
+    try {
+      OtherAudioSessionsSnapshot snapshot = const OtherAudioSessionsSnapshot();
+      if (playing) {
+        if (playbackChanged) {
+          return; // Promotion requires two complete polling intervals.
+        }
+        _querying = true;
+        snapshot = await ref
+            .read(audioSessionMonitorProvider)
+            .queryOtherActiveSessions(
+              audioDeviceId: state.config.audioDeviceId,
+            );
+      }
+      if (!ref.mounted ||
+          generation != _monitorGeneration ||
+          revision != _revision ||
+          playing != ref.read(playbackProvider).isPlaying) {
+        return;
+      }
+      final decision = _arbiter.evaluate(
+        isAppPlaying: playing,
+        snapshot: snapshot,
+      );
+      final changed =
+          decision.shouldUseExclusive != state.effectiveExclusiveActive;
+      state = AudioEffectState(
+        config: state.config,
+        signalPath: state.signalPath,
+        audioDevices: state.audioDevices,
+        effectiveExclusiveActive: decision.shouldUseExclusive,
+        smartExclusiveHint: decision.hint,
+      );
+      if (changed) await _apply(state.config);
+    } catch (error) {
+      _arbiter.reset();
+      _error(error);
+    } finally {
+      if (playing) _querying = false;
+    }
+  }
+
   Future<void> _pendingSave = Future.value();
   Future<void> _pendingFilter = Future.value();
   @override
@@ -35,6 +120,8 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     final audio = ref.read(audioPlayerServiceProvider);
     final signal = audio.signalPathStream.listen((path) {
       state = AudioEffectState(
+        effectiveExclusiveActive: state.effectiveExclusiveActive,
+        smartExclusiveHint: state.smartExclusiveHint,
         config: state.config,
         signalPath: path,
         audioDevices: state.audioDevices,
@@ -43,13 +130,21 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     });
     final devices = audio.audioDevicesStream.listen((value) {
       state = AudioEffectState(
+        effectiveExclusiveActive: state.effectiveExclusiveActive,
+        smartExclusiveHint: state.smartExclusiveHint,
         config: state.config,
         signalPath: state.signalPath,
         audioDevices: List.unmodifiable(value),
         errorMessage: state.errorMessage,
       );
     });
+    ref.listen(
+      playbackProvider.select((s) => s.isPlaying),
+      (_, _) => unawaited(_tick(playbackChanged: true)),
+    );
     ref.onDispose(() {
+      _timer?.cancel();
+      ++_monitorGeneration;
       unawaited(signal.cancel());
       unawaited(devices.cancel());
     });
@@ -61,11 +156,15 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
             .loadAudioEffectConfig();
         if (!ref.mounted || revision != _revision) return;
         state = AudioEffectState(
+          effectiveExclusiveActive:
+              config.exclusiveMode == AudioExclusiveMode.always,
           config: config,
           signalPath: state.signalPath,
           audioDevices: state.audioDevices,
         );
+        _configureMonitor();
         await _apply(config);
+        await _tick(playbackChanged: true);
       } catch (error) {
         _error(error);
       }
@@ -76,6 +175,8 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
   void _error(Object error) {
     if (ref.mounted) {
       state = AudioEffectState(
+        effectiveExclusiveActive: state.effectiveExclusiveActive,
+        smartExclusiveHint: state.smartExclusiveHint,
         config: state.config,
         signalPath: state.signalPath,
         audioDevices: state.audioDevices,
@@ -86,22 +187,42 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
 
   Future<void> _apply(AudioEffectConfig config) {
     final audio = ref.read(audioPlayerServiceProvider);
+    final exclusive = state.effectiveExclusiveActive;
     _pendingFilter = _pendingFilter
         .then((_) async {
           if (ref.mounted) {
-            await audio.setAudioDevice(config.audioDeviceId);
-            if (config.exclusiveAudioMode) {
+            if (_appliedDevice != config.audioDeviceId) {
+              await audio.setAudioDevice(config.audioDeviceId);
+              _appliedDevice = config.audioDeviceId;
+            }
+            if (exclusive) {
               await audio.setAudioFilter('');
               await audio.setReplayGain(false);
               await audio.setDspHeadroom(0);
-              await audio.setExclusiveAudio(
-                true,
-                allowSoftwareVolume: config.exclusiveSoftwareVolume,
-              );
+              final softwareVolume =
+                  config.exclusiveMode == AudioExclusiveMode.always &&
+                  config.exclusiveSoftwareVolume;
+              if (_appliedExclusive != true ||
+                  _appliedSoftwareVolume != softwareVolume) {
+                await audio.setExclusiveAudio(
+                  true,
+                  allowSoftwareVolume: softwareVolume,
+                );
+                _appliedExclusive = true;
+                _appliedSoftwareVolume = softwareVolume;
+              }
             } else {
-              await audio.setExclusiveAudio(false);
-              await audio.setAudioFilter(buildMpvAudioFilterGraph(config));
-              await audio.setDspHeadroom(computeDspHeadroomDb(config));
+              if (_appliedExclusive != false) {
+                await audio.setExclusiveAudio(false);
+                _appliedExclusive = false;
+                _appliedSoftwareVolume = false;
+              }
+              await audio.setAudioFilter(
+                buildMpvAudioFilterGraph(config, exclusiveActive: exclusive),
+              );
+              await audio.setDspHeadroom(
+                computeDspHeadroomDb(config, exclusiveActive: exclusive),
+              );
               await audio.setReplayGain(
                 config.enabled && config.loudnessNormalization,
               );
@@ -114,16 +235,31 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
 
   Future<void> _update(AudioEffectConfig config) async {
     ++_revision;
+    final monitorChanged =
+        config.exclusiveMode != state.config.exclusiveMode ||
+        config.audioDeviceId != state.config.audioDeviceId;
+    final effective =
+        config.exclusiveMode == AudioExclusiveMode.always ||
+        (config.exclusiveMode == AudioExclusiveMode.autoWhenSolo &&
+            !monitorChanged &&
+            state.effectiveExclusiveActive);
     state = AudioEffectState(
+      effectiveExclusiveActive: effective,
+      smartExclusiveHint:
+          config.exclusiveMode == AudioExclusiveMode.autoWhenSolo
+          ? state.smartExclusiveHint
+          : null,
       config: config,
       signalPath: state.signalPath,
       audioDevices: state.audioDevices,
     );
+    if (monitorChanged) _configureMonitor();
     final settings = ref.read(settingsRepositoryProvider);
     _pendingSave = _pendingSave
         .then((_) => settings.saveAudioEffectConfig(config))
         .catchError((Object error) => _error(error));
     await Future.wait([_apply(config), _pendingSave]);
+    await _tick(playbackChanged: true);
   }
 
   Future<void> setAudioDevice(String id) => _update(
@@ -131,8 +267,11 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
   );
   Future<void> setExclusiveSoftwareVolume(bool allow) =>
       _update(state.config.copyWith(exclusiveSoftwareVolume: allow));
-  Future<void> setExclusiveAudioMode(bool value) =>
-      _update(state.config.copyWith(exclusiveAudioMode: value));
+  Future<void> setExclusiveMode(AudioExclusiveMode mode) =>
+      _update(state.config.copyWith(exclusiveMode: mode));
+  Future<void> setExclusiveAudioMode(bool value) => setExclusiveMode(
+    value ? AudioExclusiveMode.always : AudioExclusiveMode.off,
+  );
   Future<void> setEnabled(bool value) =>
       _update(state.config.copyWith(enabled: value));
   Future<void> applyPreset(AudioEffectPreset preset) => _update(
@@ -140,6 +279,7 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
       preset,
       exclusiveAudioMode: state.config.exclusiveAudioMode,
     ).copyWith(
+      exclusiveMode: state.config.exclusiveMode,
       audioDeviceId: state.config.audioDeviceId,
       exclusiveSoftwareVolume: state.config.exclusiveSoftwareVolume,
     ),

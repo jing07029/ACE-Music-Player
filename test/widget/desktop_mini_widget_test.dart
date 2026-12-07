@@ -1,3 +1,4 @@
+import 'package:ace_music_player/core/platform/platform_service.dart';
 import 'package:ace_music_player/presentation/widgets/desktop_title_bar.dart';
 import 'package:ace_music_player/presentation/widgets/playback_bar.dart';
 import 'package:ace_music_player/presentation/pages/pure_listening_page.dart';
@@ -108,16 +109,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(windows.calls, contains('dragMini'));
-      await tester.tap(find.byTooltip('还原主窗口'));
+      windows.trayActions.add(TrayAction.restore);
       tester.view.physicalSize = const Size(1180, 740);
       await tester.pumpAndSettle();
       expect(find.byType(DesktopMiniWidget), findsNothing);
       expect(find.byType(SettingsPage), findsOneWidget);
       await container.read(windowProvider.notifier).enterDesktopMiniMode();
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('彻底退出'));
+      windows.trayActions.add(TrayAction.quit);
       await tester.pumpAndSettle();
       expect(windows.calls, contains('forceClose'));
+      expect(audio.isPlaying, false);
+      expect(audio.stops, greaterThan(0));
       await tester.pumpWidget(const SizedBox());
     },
   );

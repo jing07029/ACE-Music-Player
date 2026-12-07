@@ -1,3 +1,13 @@
+import 'package:ace_music_player/domain/models/library_index.dart';
+import 'package:ace_music_player/presentation/providers/library_provider.dart';
+
+import '../widget/app_smoke_test.dart' show MemoryLibraryRepository;
+import 'playback_notifier_test.dart' show flush;
+
+import 'package:ace_music_player/core/platform/platform_service.dart';
+
+import '../unit/track_model_test.dart' show sampleTrack;
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +24,102 @@ class DelayedWindowSettings extends FakeSettingsRepository {
   Future<WindowPreferences> loadWindowPreferences() => load.future;
 }
 
+class OrderedStopAudio extends FakeAudioPlayerService {
+  OrderedStopAudio(this.calls);
+  final List<String> calls;
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    await super.stop();
+  }
+}
+
+class HangingStopAudio extends FakeAudioPlayerService {
+  @override
+  Future<void> stop() => Completer<void>().future;
+}
+
 void main() {
+  testWidgets('force close proceeds after 300ms audio timeout', (tester) async {
+    final windows = FakeDesktopWindowController();
+    final audio = HangingStopAudio();
+    final c = ProviderContainer(
+      overrides: [
+        desktopWindowControllerProvider.overrideWithValue(windows),
+        audioPlayerServiceProvider.overrideWithValue(audio),
+        settingsRepositoryProvider.overrideWithValue(FakeSettingsRepository()),
+      ],
+    );
+    final n = c.read(windowProvider.notifier);
+    await tester.pump();
+    final close = n.forceClose();
+    await tester.pump();
+    expect(windows.calls, isNot(contains('forceClose')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await close;
+    expect(windows.calls.last, 'forceClose');
+    c.dispose();
+    await audio.dispose();
+  });
+  test(
+    'tray actions restore, transport, toggle mini and stop before quit',
+    () async {
+      final windows = FakeDesktopWindowController();
+      final audio = OrderedStopAudio(windows.calls);
+      final c = ProviderContainer(
+        overrides: [
+          desktopWindowControllerProvider.overrideWithValue(windows),
+          libraryRepositoryProvider.overrideWithValue(
+            MemoryLibraryRepository(
+              LibraryIndex(
+                tracks: [
+                  sampleTrack(),
+                  sampleTrack().copyWith(id: 'second'),
+                ],
+              ),
+            ),
+          ),
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          settingsRepositoryProvider.overrideWithValue(
+            FakeSettingsRepository(),
+          ),
+        ],
+      );
+      final n = c.read(windowProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      c.read(playbackProvider);
+      await flush();
+      final first = sampleTrack();
+      final second = first.copyWith(id: 'second');
+      await c
+          .read(playbackProvider.notifier)
+          .playTrack(first, queue: [first, second]);
+      windows.trayActions.add(TrayAction.togglePlayPause);
+      await Future<void>.delayed(Duration.zero);
+      expect(audio.isPlaying, false);
+      windows.trayActions.add(TrayAction.nextTrack);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(playbackProvider).currentTrack?.id, 'second');
+      windows.trayActions.add(TrayAction.toggleMini);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(windowProvider).isDesktopMiniMode, true);
+      windows.trayActions.add(TrayAction.restore);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(windowProvider).isDesktopMiniMode, false);
+      expect(windows.calls, containsAllInOrder(['exitMini', 'restore']));
+      await n.enterDesktopMiniMode();
+      windows.trayActions.add(TrayAction.quit);
+      await Future<void>.delayed(Duration.zero);
+      expect(windows.calls.sublist(windows.calls.length - 2), [
+        'stop',
+        'forceClose',
+      ]);
+      c.dispose();
+      expect(windows.trayActions.hasListener, false);
+      await windows.trayActions.close();
+      await audio.dispose();
+    },
+  );
   test('new mini preferences default, equality and JSON compatibility', () {
     final legacy = WindowPreferences.fromJson({'borderless': true});
     expect(legacy.minimizeToDesktopWidgetOnMinimize, false);
@@ -37,6 +142,9 @@ void main() {
         );
       final c = ProviderContainer(
         overrides: [
+          audioPlayerServiceProvider.overrideWithValue(
+            FakeAudioPlayerService(),
+          ),
           settingsRepositoryProvider.overrideWithValue(settings),
           desktopWindowControllerProvider.overrideWithValue(controller),
         ],
@@ -78,6 +186,9 @@ void main() {
         final controller = FakeDesktopWindowController();
         final c = ProviderContainer(
           overrides: [
+            audioPlayerServiceProvider.overrideWithValue(
+              FakeAudioPlayerService(),
+            ),
             settingsRepositoryProvider.overrideWithValue(settings),
             desktopWindowControllerProvider.overrideWithValue(controller),
           ],
@@ -109,6 +220,9 @@ void main() {
       final controller = FakeDesktopWindowController();
       final c = ProviderContainer(
         overrides: [
+          audioPlayerServiceProvider.overrideWithValue(
+            FakeAudioPlayerService(),
+          ),
           settingsRepositoryProvider.overrideWithValue(settings),
           desktopWindowControllerProvider.overrideWithValue(controller),
         ],
@@ -149,6 +263,7 @@ void main() {
     final controller = FakeDesktopWindowController();
     final c = ProviderContainer(
       overrides: [
+        audioPlayerServiceProvider.overrideWithValue(FakeAudioPlayerService()),
         settingsRepositoryProvider.overrideWithValue(settings),
         desktopWindowControllerProvider.overrideWithValue(controller),
       ],
@@ -183,6 +298,7 @@ void main() {
     final settings = FakeSettingsRepository();
     final c = ProviderContainer(
       overrides: [
+        audioPlayerServiceProvider.overrideWithValue(FakeAudioPlayerService()),
         settingsRepositoryProvider.overrideWithValue(settings),
         desktopWindowControllerProvider.overrideWithValue(controller),
       ],
@@ -205,6 +321,7 @@ void main() {
     final controller = FakeDesktopWindowController();
     final c = ProviderContainer(
       overrides: [
+        audioPlayerServiceProvider.overrideWithValue(FakeAudioPlayerService()),
         settingsRepositoryProvider.overrideWithValue(settings),
         desktopWindowControllerProvider.overrideWithValue(controller),
       ],

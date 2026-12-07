@@ -1,3 +1,5 @@
+import '../../domain/models/audio_effect_config.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -24,8 +26,9 @@ class DesktopTitleBar extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final actions = ref.read(windowProvider.notifier);
-    final config = ref.watch(audioEffectProvider).config;
-    final dspActive = config.enabled && !config.exclusiveAudioMode;
+    final audio = ref.watch(audioEffectProvider);
+    final config = audio.config;
+    final dspActive = config.enabled && !audio.effectiveExclusiveActive;
     final accent = Theme.of(context).colorScheme.primary;
 
     return SizedBox(
@@ -65,7 +68,7 @@ class DesktopTitleBar extends ConsumerWidget {
                           const SizedBox(width: 10),
                           Flexible(
                             child: Text(
-                              'ACE // LOSSLESS   ·   ${config.exclusiveAudioMode ? 'Hi-Fi · WASAPI 独占' : (dspActive ? 'EQ10 · ${config.preset.displayName}' : '原声直出')}',
+                              'ACE // LOSSLESS   ·   ${audio.effectiveExclusiveActive ? (config.exclusiveMode == AudioExclusiveMode.autoWhenSolo ? 'Hi-Fi · 智能独占' : 'Hi-Fi · WASAPI 独占') : (dspActive ? 'EQ10 · ${config.preset.displayName}' : '原声直出')}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

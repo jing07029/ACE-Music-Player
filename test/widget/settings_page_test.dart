@@ -1,3 +1,4 @@
+import 'package:ace_music_player/domain/models/audio_effect_config.dart';
 import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 import 'package:ace_music_player/presentation/providers/audio_effect_provider.dart';
 
@@ -28,6 +29,21 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      const sessionChannel = MethodChannel('ace_music_player/audio_sessions');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        sessionChannel,
+        (_) async => {
+          'audiblePids': <int>[],
+          'activeUnmutedPids': <int>[],
+          'activeAppNames': <String>[],
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          sessionChannel,
+          null,
+        ),
+      );
       final (container, audio, _) = await mountStage(tester, shell: true);
       await tester.tap(find.text('音效与设置'));
       await tester.pumpAndSettle();
@@ -76,10 +92,10 @@ void main() {
         'auto',
       );
       await tester.ensureVisible(
-        find.byKey(const ValueKey('audio-exclusive-mode')),
+        find.byKey(const ValueKey('audio-exclusive-always')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('audio-exclusive-mode')));
+      await tester.tap(find.byKey(const ValueKey('audio-exclusive-always')));
       await tester.pumpAndSettle();
       expect(
         container.read(audioEffectProvider).config.exclusiveAudioMode,
@@ -101,6 +117,38 @@ void main() {
             .widget<ChoiceChip>(find.byKey(const ValueKey('lofi')))
             .onSelected,
         isNull,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('audio-exclusive-auto')),
+      );
+      await tester.tap(find.byKey(const ValueKey('audio-exclusive-auto')));
+      await tester.pump();
+      expect(
+        container.read(audioEffectProvider).config.exclusiveMode,
+        AudioExclusiveMode.autoWhenSolo,
+      );
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('hifi-signal-path')),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('smart-exclusive-hint')),
+        findsOneWidget,
+      );
+      expect(
+        container.read(audioEffectProvider).smartExclusiveHint,
+        contains('已激活'),
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('audio-exclusive-off')),
+      );
+      await tester.tap(find.byKey(const ValueKey('audio-exclusive-off')));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(audioEffectProvider).config.exclusiveMode,
+        AudioExclusiveMode.off,
       );
       await tester.pumpWidget(const SizedBox());
     },

@@ -10,6 +10,37 @@ import 'package:ace_music_player/core/utils/audio_filter_builder.dart';
 import 'package:ace_music_player/data/storage/settings_repository_impl.dart';
 
 void main() {
+  test('exclusive mode migration, equality and actual DSP bypass', () {
+    expect(
+      AudioEffectConfig.fromJson({'exclusiveAudioMode': true}).exclusiveMode,
+      AudioExclusiveMode.always,
+    );
+    expect(
+      AudioEffectConfig.fromJson({
+        'exclusiveAudioMode': true,
+        'exclusiveMode': 'invalid',
+      }).exclusiveMode,
+      AudioExclusiveMode.off,
+    );
+    for (final mode in AudioExclusiveMode.values) {
+      final config = AudioEffectConfig.forPreset(AudioEffectPreset.bassBoost)
+          .copyWith(exclusiveMode: mode);
+      final restored = AudioEffectConfig.fromJson(config.toJson());
+      expect(restored, config);
+      expect(restored.hashCode, config.hashCode);
+      expect(config.exclusiveAudioMode, mode != AudioExclusiveMode.off);
+      expect(
+        buildMpvAudioFilterGraph(config, exclusiveActive: false),
+        isNotEmpty,
+      );
+      expect(
+        computeDspHeadroomDb(config, exclusiveActive: false),
+        greaterThan(0),
+      );
+      expect(buildMpvAudioFilterGraph(config, exclusiveActive: true), isEmpty);
+      expect(computeDspHeadroomDb(config, exclusiveActive: true), 0);
+    }
+  });
   test('exclusive bypass and bounded gentle headroom', () {
     final config = AudioEffectConfig.forPreset(AudioEffectPreset.bassBoost);
     expect(computeDspHeadroomDb(config), closeTo(4.4, 0.001));
