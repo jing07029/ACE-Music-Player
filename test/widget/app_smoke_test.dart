@@ -1,7 +1,55 @@
+import 'dart:async';
+
 import 'package:ace_music_player/app.dart';
+import 'package:ace_music_player/domain/models/library_index.dart';
+import 'package:ace_music_player/domain/models/library_scan_progress.dart';
+import 'package:ace_music_player/domain/repositories/library_repository.dart';
+import 'package:ace_music_player/presentation/providers/library_provider.dart';
+
+import '../unit/track_model_test.dart' show sampleTrack;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class MemoryLibraryRepository implements LibraryRepository {
+  MemoryLibraryRepository(this.index);
+  LibraryIndex index;
+  Completer<LibraryIndex>? pendingScan;
+  bool fail = false;
+  @override
+  Future<LibraryIndex> loadIndex() async => index;
+  @override
+  Future<LibraryIndex> scanDirectories(
+    List<String> roots, {
+    void Function(LibraryScanProgress)? onProgress,
+  }) async {
+    onProgress?.call(
+      const LibraryScanProgress(
+        totalFiles: 3,
+        processedFiles: 1,
+        currentFileName: '歌曲.flac',
+        addedCount: 1,
+        reusedCount: 0,
+        removedCount: 0,
+      ),
+    );
+    if (fail) throw StateError('test failure');
+    return pendingScan == null ? index : pendingScan!.future;
+  }
+
+  @override
+  Future<LibraryIndex> addDirectory(
+    String path, {
+    void Function(LibraryScanProgress)? onProgress,
+  }) => scanDirectories([path], onProgress: onProgress);
+  @override
+  Future<LibraryIndex> removeDirectory(String path) async =>
+      index = LibraryIndex();
+  @override
+  Future<LibraryIndex> updateTrackCustomLyric(String id, String? path) async =>
+      index;
+}
 
 void main() {
   for (final size in [
@@ -14,7 +62,17 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(const ProviderScope(child: AceMusicPlayerApp()));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            libraryRepositoryProvider.overrideWithValue(
+              MemoryLibraryRepository(LibraryIndex()),
+            ),
+          ],
+          child: const AceMusicPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('全部音乐'), findsWidgets);
       expect(find.text('文件夹'), findsOneWidget);
       expect(find.text('歌词'), findsOneWidget);
@@ -32,4 +90,102 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  for (final size in [
+    const Size(1180, 740),
+    const Size(920, 620),
+    const Size(390, 844),
+  ]) {
+    testWidgets('library selection and folder browse at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = MemoryLibraryRepository(
+        LibraryIndex(
+          rootDirectories: ['/音乐/很长的文件夹路径/中文音乐库'],
+          tracks: [
+            sampleTrack(
+              id: 'one',
+              folder: '中文',
+              title: '歌曲一',
+            ).copyWith(coverCachePath: null),
+            sampleTrack(
+              id: 'two',
+              folder: 'English',
+              title: 'Song two',
+            ).copyWith(coverCachePath: null),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [libraryRepositoryProvider.overrideWithValue(repository)],
+          child: const AceMusicPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('共 2 首曲目'), findsOneWidget);
+      expect(find.text('FLAC'), findsNWidgets(2));
+      expect(find.text('02:03'), findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey('track-one')));
+      await tester.pumpAndSettle();
+      expect(find.text('歌曲一 · 歌手、歌手二'), findsOneWidget);
+      expect(
+        tester
+            .widget<ListTile>(find.byKey(const ValueKey('track-one')))
+            .selected,
+        isTrue,
+      );
+      await tester.tap(find.text('文件夹').last);
+      await tester.pumpAndSettle();
+      expect(find.text('1 首曲目'), findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey('folder-中文')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('track-one')), findsOneWidget);
+      expect(find.byKey(const ValueKey('track-two')), findsNothing);
+      await tester.tap(find.text('返回全部文件夹'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('folder-English')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets(
+    'rescan progress, failure recovery and removal use injected repository',
+    (tester) async {
+      tester.view.physicalSize = const Size(1180, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = MemoryLibraryRepository(
+        LibraryIndex(
+          rootDirectories: ['/music'],
+          tracks: [sampleTrack().copyWith(coverCachePath: null)],
+        ),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [libraryRepositoryProvider.overrideWithValue(repository)],
+          child: const AceMusicPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      repository.pendingScan = Completer<LibraryIndex>();
+      await tester.tap(find.text('重新扫描'));
+      await tester.pump();
+      expect(find.text('正在扫描 1 / 3'), findsOneWidget);
+      repository.pendingScan!.complete(repository.index);
+      await tester.pumpAndSettle();
+      expect(find.text('正在扫描 1 / 3'), findsNothing);
+      repository.pendingScan = null;
+      repository.fail = true;
+      await tester.tap(find.text('重新扫描'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('更新曲库失败'), findsOneWidget);
+      expect(find.byKey(const ValueKey('track-one')), findsOneWidget);
+      await tester.tap(find.byTooltip('移除文件夹'));
+      await tester.pumpAndSettle();
+      expect(find.text('选择音乐文件夹'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

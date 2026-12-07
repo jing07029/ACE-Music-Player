@@ -1,15 +1,19 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/library_provider.dart';
+import '../pages/library_page.dart';
 
 import '../widgets/glass_panel.dart';
 
-class AppShell extends StatefulWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
   @override
-  State<AppShell> createState() => _AppShellState();
+  ConsumerState<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends ConsumerState<AppShell> {
   static const _labels = ['全部音乐', '文件夹', '歌词', '壁纸设置'];
   static const _icons = [
     Icons.library_music_outlined,
@@ -132,75 +136,82 @@ class _AppShellState extends State<AppShell> {
         ),
         const SizedBox(height: 8),
         const Text('ACE Music Player', style: TextStyle(color: Colors.white60)),
-        Expanded(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(_icons[_selectedIndex], size: 64, color: Colors.white54),
-                  const SizedBox(height: 24),
-                  Text(
-                    library
-                        ? '让喜欢的音乐，在这里相遇'
-                        : '${_labels[_selectedIndex]}，即将开启',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    library ? '添加本地音乐文件夹，开始你的聆听之旅' : '功能正在准备中',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white60),
-                  ),
-                  if (library) ...[
+        if (library)
+          Expanded(child: LibraryPage(folders: _selectedIndex == 1))
+        else
+          Expanded(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _icons[_selectedIndex],
+                      size: 64,
+                      color: Colors.white54,
+                    ),
                     const SizedBox(height: 24),
-                    Tooltip(
-                      message: '文件夹导入将在后续任务中接入',
-                      child: FilledButton.icon(
-                        onPressed: null,
-                        icon: const Icon(Icons.create_new_folder_outlined),
-                        label: const Text('选择音乐文件夹'),
-                      ),
+                    Text(
+                      library
+                          ? '让喜欢的音乐，在这里相遇'
+                          : '${_labels[_selectedIndex]}，即将开启',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      library ? '添加本地音乐文件夹，开始你的聆听之旅' : '功能正在准备中',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white60),
                     ),
                   ],
-                ],
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
 }
 
-class _PlaybackPlaceholder extends StatelessWidget {
+class _PlaybackPlaceholder extends ConsumerWidget {
   const _PlaybackPlaceholder();
 
   @override
-  Widget build(BuildContext context) {
-    return const GlassPanel(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(libraryProvider);
+    final selected = state.index.tracks
+        .where((t) => t.id == state.selectedTrackId)
+        .firstOrNull;
+    return GlassPanel(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         child: Row(
           children: [
-            Icon(Icons.album_outlined, size: 36, color: Colors.white38),
-            SizedBox(width: 16),
+            const Icon(Icons.album_outlined, size: 36, color: Colors.white38),
+            const SizedBox(width: 16),
             Expanded(
-              child: Text('暂无播放曲目', style: TextStyle(color: Colors.white60)),
+              child: Text(
+                selected == null
+                    ? '暂无播放曲目'
+                    : '${selected.title} · ${selected.artist}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white60),
+              ),
             ),
-            IconButton(
+            const IconButton(
               onPressed: null,
               tooltip: '上一首',
               icon: Icon(Icons.skip_previous_rounded),
             ),
-            IconButton(
+            const IconButton(
               onPressed: null,
               tooltip: '播放',
               icon: Icon(Icons.play_arrow_rounded),
             ),
-            IconButton(
+            const IconButton(
               onPressed: null,
               tooltip: '下一首',
               icon: Icon(Icons.skip_next_rounded),
