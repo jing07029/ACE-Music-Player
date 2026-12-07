@@ -5,7 +5,7 @@
     [ValidateSet("read-only", "workspace-write", "danger-full-access")]
     [string]$Sandbox = "workspace-write",
 
-    [string]$Model = "",
+    [string]$Model = "gpt-6.2-sol",
 
     [ValidateSet("low", "medium", "high")]
     [string]$ReasoningEffort = "medium",
