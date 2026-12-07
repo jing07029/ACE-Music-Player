@@ -1,3 +1,5 @@
+import 'package:ace_music_player/domain/models/audio_signal_path.dart';
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,39 @@ class DelayedEffects extends FakeSettingsRepository {
 }
 
 void main() {
+  test(
+    'live streams survive config changes and unsubscribe on disposal',
+    () async {
+      final audio = FakeAudioPlayerService();
+      final c = ProviderContainer(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          settingsRepositoryProvider.overrideWithValue(
+            FakeSettingsRepository(),
+          ),
+        ],
+      );
+      c.read(audioEffectProvider);
+      await Future<void>.delayed(Duration.zero);
+      final path = AudioSignalPath.evaluate(
+        source: const AudioFormatSnapshot(sampleRate: 48000),
+        output: const AudioFormatSnapshot(sampleRate: 48000),
+        driver: 'wasapi',
+      );
+      audio.signalPaths.add(path);
+      audio.devices.add(const [
+        AudioOutputDevice.auto,
+        AudioOutputDevice(name: 'wasapi/dac', description: 'DAC'),
+      ]);
+      await c.read(audioEffectProvider.notifier).setEqBand(9, 4);
+      expect(c.read(audioEffectProvider).signalPath, same(path));
+      expect(c.read(audioEffectProvider).audioDevices.length, 2);
+      c.dispose();
+      expect(audio.signalPaths.hasListener, false);
+      expect(audio.devices.hasListener, false);
+      await audio.dispose();
+    },
+  );
   test(
     'loads, applies, custom adjustments, bypass, persistence and reset',
     () async {
@@ -39,29 +74,42 @@ void main() {
       );
       final notifier = container.read(audioEffectProvider.notifier);
       await notifier.applyPreset(AudioEffectPreset.concertHall);
-      expect(audio.appliedFilterGraph, contains('equalizer=f=160'));
+      expect(audio.appliedFilterGraph, contains('equalizer=f=31'));
       await notifier.setStereoWidth(1.5);
       await notifier.setSpatialReverb(0.5);
       await notifier.setLoudnessNormalization(true);
-      await notifier.setEqBand(4, 2);
+      await notifier.setEqBand(9, 2);
       final state = container.read(audioEffectProvider).config;
       expect(state.preset, AudioEffectPreset.custom);
-      expect(audio.appliedFilterGraph, contains('equalizer=f=14000'));
+      expect(audio.appliedFilterGraph, contains('equalizer=f=16000'));
       expect(audio.replayGainHistory.last, true);
       expect(settings.audioEffect, state);
       await notifier.setExclusiveAudioMode(true);
       expect(audio.exclusiveHistory.last, true);
       expect(settings.audioEffect.exclusiveAudioMode, true);
+      expect(audio.appliedFilterGraph, '');
+      expect(audio.replayGainHistory.last, false);
+      expect(audio.headroomHistory.last, 0);
+      expect(audio.softwareVolumeHistory.last, false);
+      await notifier.setExclusiveSoftwareVolume(true);
+      expect(audio.softwareVolumeHistory.last, true);
+      await notifier.setAudioDevice('wasapi/test');
+      expect(audio.deviceHistory.last, 'wasapi/test');
+      expect(settings.audioEffect.audioDeviceId, 'wasapi/test');
       await notifier.applyPreset(AudioEffectPreset.bassBoost);
       expect(audio.exclusiveHistory.last, true);
-      expect(audio.headroomHistory.last, closeTo(4.525, 0.001));
+      expect(audio.headroomHistory.last, 0);
+      expect(settings.audioEffect.audioDeviceId, 'wasapi/test');
+      await notifier.setExclusiveAudioMode(false);
+      expect(audio.appliedFilterGraph, isNotEmpty);
+      expect(audio.headroomHistory.last, closeTo(4.4, 0.001));
       await notifier.setEnabled(false);
       expect(audio.headroomHistory.last, 0);
       expect(audio.appliedFilterGraph, '');
       expect(audio.replayGainHistory.last, false);
       await notifier.reset();
       expect(settings.audioEffect, AudioEffectConfig.defaults);
-      expect(() => notifier.setEqBand(5, 1), throwsRangeError);
+      expect(() => notifier.setEqBand(10, 1), throwsRangeError);
     },
   );
   test(
@@ -85,7 +133,7 @@ void main() {
       await Future.wait([first, last]);
       expect(c.read(audioEffectProvider).config.stereoWidth, 2);
       expect(settings.audioEffect.stereoWidth, 2);
-      expect(audio.appliedFilterGraph, contains('equalizer=f=10000'));
+      expect(audio.appliedFilterGraph, contains('equalizer=f=16000'));
     },
   );
 }

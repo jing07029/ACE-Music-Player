@@ -176,7 +176,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
     );
 
     final line = active >= 0 ? doc!.lines[active] : null;
-    final bottomReserve = isFullScreen ? 44.0 : 144.0;
+    const bottomReserve = 144.0;
 
     return CallbackShortcuts(
       bindings: _shortcuts(desktop),
@@ -265,7 +265,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                           if (config.style == PureStageStyle.zen) ...[
                             Positioned(
                               left: 24,
-                              bottom: isFullScreen ? 104 : 196,
+                              bottom: 196,
                               width: math.min(350, bounds.maxWidth - 48),
                               child: GlassPanel(
                                 blurSigma: 8,
@@ -283,7 +283,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                             Positioned(
                               left: 28,
                               right: 28,
-                              bottom: isFullScreen ? 34 : 132,
+                              bottom: 132,
                               child: AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 280),
                                 transitionBuilder: (child, animation) =>
@@ -520,32 +520,30 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                               ),
                             ),
                           ),
-                          // Bottom floating control capsule: shown ONLY when NOT fullscreen!
-                          // In fullscreen, the bottom stays 100% pure & uncluttered.
-                          if (!isFullScreen)
-                            Positioned(
-                              left: 16,
-                              right: 16,
-                              bottom: 16,
-                              child: _hud(
-                                'stage-bottom-hud',
-                                Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 660,
-                                    ),
-                                    child: _controls(playback),
+                          // Transport controls remain available in fullscreen.
+                          Positioned(
+                            left: 16,
+                            right: 16,
+                            bottom: 16,
+                            child: _hud(
+                              'stage-bottom-hud',
+                              Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 660,
                                   ),
+                                  child: _controls(playback),
                                 ),
                               ),
                             ),
+                          ),
                           if (stage.errorMessage != null ||
                               lyrics.errorMessage != null ||
                               playback.errorMessage != null)
                             Positioned(
                               left: 24,
                               right: 24,
-                              bottom: isFullScreen ? 10 : 120,
+                              bottom: 120,
                               child: Text(
                                 stage.errorMessage ??
                                     lyrics.errorMessage ??

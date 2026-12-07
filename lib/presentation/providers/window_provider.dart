@@ -41,6 +41,12 @@ class WindowNotifier extends Notifier<WindowState> {
       unawaited(close());
     });
     ref.onDispose(() => unawaited(subscription.cancel()));
+    final minimizeSubscription = _controller.minimizeRequestedStream.listen((
+      _,
+    ) {
+      unawaited(minimize());
+    });
+    ref.onDispose(() => unawaited(minimizeSubscription.cancel()));
     final revision = _revision;
     _pending = Future.microtask(() async {
       try {
@@ -54,6 +60,10 @@ class WindowNotifier extends Notifier<WindowState> {
         await _controller.setInterceptClose(
           prefs.minimizeToDesktopWidgetOnClose,
         );
+        await _controller.setInterceptMinimize(
+          prefs.minimizeToDesktopWidgetOnMinimize,
+        );
+        await _controller.setMiniAlwaysOnTop(prefs.miniWidgetAlwaysOnTop);
         final maximized = await _controller.isMaximized();
         if (ref.mounted && revision == _revision) {
           state = WindowState(preferences: prefs, isMaximized: maximized);
@@ -101,6 +111,10 @@ class WindowNotifier extends Notifier<WindowState> {
     return _run(() async {
       if (!state.isDesktopMiniMode) await _controller.applyPreferences(prefs);
       await _controller.setInterceptClose(prefs.minimizeToDesktopWidgetOnClose);
+      await _controller.setInterceptMinimize(
+        prefs.minimizeToDesktopWidgetOnMinimize,
+      );
+      await _controller.setMiniAlwaysOnTop(prefs.miniWidgetAlwaysOnTop);
       await settings.saveWindowPreferences(prefs);
     });
   }
@@ -115,7 +129,16 @@ class WindowNotifier extends Notifier<WindowState> {
       state.preferences.fullScreen ? setFullScreen(false) : Future.value();
   Future<void> setAlwaysOnTop(bool v) =>
       _update(state.preferences.copyWith(alwaysOnTop: v));
-  Future<void> minimize() => _run(_controller.minimize);
+  Future<void> setMinimizeToDesktopWidgetOnMinimize(bool enabled) => _update(
+    state.preferences.copyWith(minimizeToDesktopWidgetOnMinimize: enabled),
+  );
+  Future<void> setMiniAlwaysOnTop(bool enabled) =>
+      _update(state.preferences.copyWith(miniWidgetAlwaysOnTop: enabled));
+  Future<void> minimize() =>
+      state.preferences.minimizeToDesktopWidgetOnMinimize &&
+          !state.isDesktopMiniMode
+      ? enterDesktopMiniMode()
+      : _run(_controller.minimize);
   Future<void> toggleMaximize() => _run(() async {
     await _controller.toggleMaximize();
     final maximized = await _controller.isMaximized();
@@ -148,7 +171,9 @@ class WindowNotifier extends Notifier<WindowState> {
       );
     }
     try {
-      await _controller.enterDesktopMiniMode();
+      await _controller.enterDesktopMiniMode(
+        alwaysOnTop: state.preferences.miniWidgetAlwaysOnTop,
+      );
     } catch (_) {
       if (ref.mounted) {
         state = WindowState(

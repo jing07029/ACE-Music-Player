@@ -7,6 +7,7 @@ import '../../core/utils/duration_formatter.dart';
 import '../../domain/models/playback_mode.dart';
 import '../providers/audio_effect_provider.dart';
 import '../providers/playback_provider.dart';
+import '../providers/window_provider.dart';
 import 'ace_icons.dart';
 import 'audio_spectrum_bars.dart';
 import 'glass_panel.dart';
@@ -41,7 +42,9 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     final state = ref.watch(playbackProvider);
     final notifier = ref.read(playbackProvider.notifier);
     final dspEnabled = ref.watch(
-      audioEffectProvider.select((s) => s.config.enabled),
+      audioEffectProvider.select(
+        (s) => s.config.enabled && !s.config.exclusiveAudioMode,
+      ),
     );
     final track = state.currentTrack;
     final accent = Theme.of(context).colorScheme.primary;
@@ -253,6 +256,14 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     final modeAndStage = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (ref.watch(desktopWindowControllerProvider).isDesktop)
+          AceIconButton(
+            icon: AceIconType.restore,
+            tooltip: '切换桌面悬浮窗',
+            size: 32,
+            iconSize: 14,
+            onPressed: ref.read(windowProvider.notifier).enterDesktopMiniMode,
+          ),
         AceIconButton(
           icon: AceIconType.pureStage,
           tooltip: '纯净听歌模式',

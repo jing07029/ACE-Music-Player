@@ -25,6 +25,7 @@ class DesktopTitleBar extends ConsumerWidget {
     }
     final actions = ref.read(windowProvider.notifier);
     final config = ref.watch(audioEffectProvider).config;
+    final dspActive = config.enabled && !config.exclusiveAudioMode;
     final accent = Theme.of(context).colorScheme.primary;
 
     return SizedBox(
@@ -55,7 +56,7 @@ class DesktopTitleBar extends ConsumerWidget {
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: config.enabled
+                              color: dspActive
                                   ? accent
                                   : Colors.white.withValues(alpha: 0.45),
                               shape: BoxShape.circle,
@@ -64,7 +65,7 @@ class DesktopTitleBar extends ConsumerWidget {
                           const SizedBox(width: 10),
                           Flexible(
                             child: Text(
-                              'ACE // LOSSLESS   ·   ${config.enabled ? 'DSP · ${config.preset.displayName}' : '原声直出'}',
+                              'ACE // LOSSLESS   ·   ${config.exclusiveAudioMode ? 'Hi-Fi · WASAPI 独占' : (dspActive ? 'EQ10 · ${config.preset.displayName}' : '原声直出')}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -87,6 +88,13 @@ class DesktopTitleBar extends ConsumerWidget {
                 size: 36,
                 iconSize: 14,
                 onPressed: actions.toggleFullScreen,
+              ),
+              AceIconButton(
+                icon: AceIconType.restore,
+                tooltip: '切换桌面悬浮窗',
+                size: 36,
+                iconSize: 14,
+                onPressed: actions.enterDesktopMiniMode,
               ),
               AceIconButton(
                 icon: AceIconType.minimize,

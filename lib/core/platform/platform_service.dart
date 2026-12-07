@@ -32,8 +32,11 @@ abstract final class PlatformService {
 abstract interface class DesktopWindowController {
   bool get isDesktop;
   Stream<void> get closeRequestedStream;
+  Stream<void> get minimizeRequestedStream;
+  Future<void> setInterceptMinimize(bool enabled);
+  Future<void> setMiniAlwaysOnTop(bool alwaysOnTop);
   Future<void> setInterceptClose(bool enabled);
-  Future<void> enterDesktopMiniMode();
+  Future<void> enterDesktopMiniMode({bool alwaysOnTop = false});
   Future<void> exitDesktopMiniMode();
   Future<void> startMiniDrag();
   Future<void> forceClose();
@@ -51,11 +54,21 @@ class NativeDesktopWindowController implements DesktopWindowController {
   NativeDesktopWindowController() {
     if (Platform.isWindows) {
       _miniChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onMinimizeRequested') _minimizeRequests.add(null);
         if (call.method == 'onCloseRequested') _closeRequests.add(null);
       });
     }
   }
   static const _miniChannel = MethodChannel('ace_music_player/desktop_mini');
+  final _minimizeRequests = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get minimizeRequestedStream => _minimizeRequests.stream;
+  @override
+  Future<void> setInterceptMinimize(bool enabled) =>
+      _invokeMini('setInterceptMinimize', enabled);
+  @override
+  Future<void> setMiniAlwaysOnTop(bool alwaysOnTop) =>
+      _invokeMini('setMiniAlwaysOnTop', alwaysOnTop);
   final _closeRequests = StreamController<void>.broadcast(sync: true);
   @override
   Stream<void> get closeRequestedStream => _closeRequests.stream;
@@ -71,17 +84,18 @@ class NativeDesktopWindowController implements DesktopWindowController {
   void dispose() {
     if (Platform.isWindows) _miniChannel.setMethodCallHandler(null);
     unawaited(_closeRequests.close());
+    unawaited(_minimizeRequests.close());
   }
 
   @override
   Future<void> setInterceptClose(bool enabled) =>
       _invokeMini('setInterceptClose', enabled);
   @override
-  Future<void> enterDesktopMiniMode() async {
+  Future<void> enterDesktopMiniMode({bool alwaysOnTop = false}) async {
     if (!Platform.isWindows) return;
     _window.isAlwaysOnTop = false;
     _window.minimumSize = const Size(260, 72).toNative();
-    await _invokeMini('enterDesktopMiniMode');
+    await _invokeMini('enterDesktopMiniMode', alwaysOnTop);
   }
 
   @override

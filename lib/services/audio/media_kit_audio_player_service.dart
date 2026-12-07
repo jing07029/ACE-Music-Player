@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import '../../domain/models/audio_signal_path.dart';
+
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -10,8 +14,92 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   bool _disposed = false;
   double _userVolume = 0.8;
   double _dspHeadroomDb = 0;
-  double _effectiveMpvVolume() =>
-      _userVolume * 100 * math.pow(10.0, -_dspHeadroomDb / 60.0);
+  bool _exclusive = false, _allowSoftwareVolume = false, _replayGain = false;
+  String _filterGraph = '';
+  final _signals = StreamController<AudioSignalPath>.broadcast();
+  final _devices = StreamController<List<AudioOutputDevice>>.broadcast();
+  AudioSignalPath _signal = const AudioSignalPath();
+  List<AudioOutputDevice> _deviceList = const [AudioOutputDevice.auto];
+  final _subscriptions = <StreamSubscription<dynamic>>[];
+  Timer? _refreshTimer;
+  bool _refreshing = false;
+  @override
+  Stream<AudioSignalPath> get signalPathStream async* {
+    unawaited(_ready);
+    yield _signal;
+    yield* _signals.stream;
+  }
+
+  @override
+  Stream<List<AudioOutputDevice>> get audioDevicesStream async* {
+    unawaited(_ready);
+    yield _deviceList;
+    yield* _devices.stream;
+  }
+
+  double _effectiveMpvVolume() => _exclusive
+      ? (_allowSoftwareVolume ? _userVolume * 100 : 100)
+      : _userVolume * 100 * math.pow(10.0, -_dspHeadroomDb / 60.0);
+  void _scheduleRefresh() {
+    if (_disposed) return;
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer(const Duration(milliseconds: 80), () {
+      unawaited(_refreshSignal());
+    });
+  }
+
+  Future<void> _refreshSignal() async {
+    if (_disposed || _refreshing) return;
+    if (_player.platform case final NativePlayer native) {
+      _refreshing = true;
+      try {
+        Future<String> read(String key) async {
+          try {
+            return await native.getProperty(key);
+          } catch (_) {
+            return '';
+          }
+        }
+
+        Future<AudioFormatSnapshot> format(String key) async =>
+            AudioFormatSnapshot(
+              sampleRate: int.tryParse(await read('$key/samplerate')),
+              channels: await read('$key/channels'),
+              channelCount: int.tryParse(await read('$key/channel-count')),
+              format: await read('$key/format'),
+            );
+        final source = await format('audio-params');
+        final output = await format('audio-out-params');
+        final driver = await read('current-ao');
+        final device = await read('audio-device');
+        final exclusive = await read('audio-exclusive');
+        final filter = await read('af');
+        final replayGain = await read('replaygain');
+        final volume = double.tryParse(await read('volume'));
+        if (_disposed) return;
+        _signal = AudioSignalPath.evaluate(
+          source: source,
+          output: output,
+          driver: driver,
+          deviceName:
+              _deviceList
+                  .where((d) => d.name == device)
+                  .firstOrNull
+                  ?.description ??
+              device,
+          exclusiveActive:
+              Platform.isWindows && _exclusive && exclusive == 'yes',
+          dspActive: filter.isNotEmpty && filter != '[]',
+          replayGainActive: replayGain.isNotEmpty && replayGain != 'no',
+          softwareVolumeActive: volume == null || (volume - 100).abs() > 0.001,
+        );
+        _signals.add(_signal);
+      } finally {
+        _refreshing = false;
+      }
+    }
+  }
+
   late final Future<void> _ready = _initialize();
 
   Future<void> _initialize() async {
@@ -24,6 +112,8 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         'audio-swresample-o': 'filter_size=128,phase_shift=12,cutoff=0.97,kaiser_beta=12,linear_interp=1,dither_method=triangular_hp',
         'audio-buffer': '0.5',
         'audio-pitch-correction': 'no',
+        'audio-normalize-downmix': 'no',
+        'audio-channels': 'auto',
         'gapless-audio': 'yes',
         'audio-stream-silence': 'yes',
         'volume-max': '100',
@@ -35,6 +125,50 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         }
       }
       await _player.setVolume(_effectiveMpvVolume());
+      void devices(List<AudioDevice> value) {
+        if (_disposed) return;
+        final mapped = <String, AudioOutputDevice>{
+          'auto': AudioOutputDevice.auto,
+        };
+        for (final d in value) {
+          if (d.name != 'auto') {
+            mapped[d.name] = AudioOutputDevice(
+              name: d.name,
+              description: d.description,
+            );
+          }
+        }
+        _deviceList = List.unmodifiable(mapped.values);
+        _devices.add(_deviceList);
+      }
+
+      _subscriptions.add(_player.stream.audioDevices.listen(devices));
+      devices(_player.state.audioDevices);
+      _subscriptions.add(
+        _player.stream.playing.listen((_) => _scheduleRefresh()),
+      );
+      _subscriptions.add(
+        _player.stream.completed.listen((_) => _scheduleRefresh()),
+      );
+      for (final property in [
+        'audio-params',
+        'audio-out-params',
+        'current-ao',
+        'audio-device',
+        'audio-exclusive',
+        'af',
+        'replaygain',
+        'volume',
+      ]) {
+        try {
+          await native.observeProperty(property, (_) async {
+            _scheduleRefresh();
+          });
+        } catch (_) {
+          /* Unsupported observation: refresh on playback changes. */
+        }
+      }
+      _scheduleRefresh();
     }
   }
 
@@ -100,19 +234,53 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   }
 
   @override
-  Future<void> setExclusiveAudio(bool enabled) async {
+  Future<void> setAudioDevice(String deviceId) async {
+    if (_disposed) return;
+    await _ready;
+    if (_player.platform case final NativePlayer native) {
+      final id = deviceId.trim().isEmpty ? 'auto' : deviceId;
+      if (await native.getProperty('audio-device') == id) return;
+      try {
+        await native.setProperty('audio-device', id);
+      } catch (_) {
+        await native.setProperty('audio-device', 'auto');
+      }
+      _scheduleRefresh();
+    }
+  }
+
+  @override
+  Future<void> setExclusiveAudio(
+    bool enabled, {
+    bool allowSoftwareVolume = false,
+  }) async {
     if (!Platform.isWindows || _disposed) return;
     await _ready;
     if (_player.platform case final NativePlayer native) {
+      if (enabled) {
+        await native.setProperty('af', '');
+        await native.setProperty('replaygain', 'no');
+      }
       try {
         await native.setProperty('audio-exclusive', enabled ? 'yes' : 'no');
+        _exclusive = enabled;
+        _allowSoftwareVolume = allowSoftwareVolume;
       } catch (_) {
-        try {
-          await native.setProperty('audio-exclusive', 'no');
-        } catch (_) {
-          /* Device unavailable. */
-        }
+        _exclusive = false;
+        await native.setProperty('audio-exclusive', 'no');
+        rethrow;
       }
+      await _player.setVolume(_effectiveMpvVolume());
+      if (!enabled) {
+        await native.setProperty('af', _filterGraph);
+        await native.setProperty('replaygain', _replayGain ? 'track' : 'no');
+      }
+      try {
+        await native.command(['ao-reload']);
+      } catch (_) {
+        /* Safe fallback if idle or unsupported. */
+      }
+      _scheduleRefresh();
     }
   }
 
@@ -120,11 +288,13 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   Future<void> stop() => _player.stop();
   @override
   Future<void> setAudioFilter(String filterGraph) async {
+    _filterGraph = filterGraph;
     if (_disposed) return;
     if (_player.platform case final NativePlayer native) {
       try {
         await _ready;
-        await native.setProperty('af', filterGraph);
+        await native.setProperty('af', _exclusive ? '' : filterGraph);
+        _scheduleRefresh();
       } catch (_) {
         try {
           await native.setProperty('af', '');
@@ -137,6 +307,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
 
   @override
   Future<void> setReplayGain(bool enabled) async {
+    _replayGain = enabled;
     if (_disposed) return;
     if (_player.platform case final NativePlayer native) {
       try {
@@ -144,7 +315,11 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         await native.setProperty('replaygain-clip', 'no');
         await native.setProperty('replaygain-preamp', '0');
         await native.setProperty('replaygain-fallback', '-3');
-        await native.setProperty('replaygain', enabled ? 'track' : 'no');
+        await native.setProperty(
+          'replaygain',
+          enabled && !_exclusive ? 'track' : 'no',
+        );
+        _scheduleRefresh();
       } catch (_) {
         try {
           await native.setProperty('replaygain', 'no');
@@ -159,6 +334,13 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _refreshTimer?.cancel();
+    await _ready;
+    for (final sub in _subscriptions) {
+      await sub.cancel();
+    }
     await _player.dispose();
+    await _signals.close();
+    await _devices.close();
   }
 }

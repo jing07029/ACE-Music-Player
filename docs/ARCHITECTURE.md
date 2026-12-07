@@ -90,8 +90,8 @@ flowchart TD
 
 ### 4.4 播放引擎、声音润色（DSP）与歌单队列
 - `AudioPlayerService` 封装 `media_kit` 的 `Player`，对外暴露只读流（`positionStream`、`durationStream`、`playingStream`、`completedStream`、`volumeStream`、`errorStream`）。
-- **无损高保真与防杂音管线**：关闭本地磁盘缓存（`cache=no`、`cache-on-disk=no`），启用 `128-tap` 高阶 Kaiser 重采样与高通三角抖动（`audio-swresample-o=filter_size=128,phase_shift=12,cutoff=0.97,kaiser_beta=12,linear_interp=1,dither_method=triangular_hp`）、`0.5s` 音频软缓冲、`audio-pitch-correction=no`、`gapless-audio=yes`、`audio-stream-silence=yes` 与 `volume-max=100`，并在 Windows 端支持可选 **WASAPI 独占直通输出（`audio-exclusive`）**。
-- **本地声音修饰润色（`AudioEffectConfig`）**：基于 `media_kit_libs_audio` 实机内置的 64 位双精度浮点 `format=format=doublep` + `lavfi=[equalizer=...]` 多段参量声场/EQ 雕塑、`computeDspHeadroomDb` 自动防削波动态余量衰减与 `libmpv` 原生 `replaygain`（`replaygain-clip=no`）实现，支持一键**原声直出（Bypass，零滤波零衰减）**与 7 种风格预设，同时设置 `vid=no` / `audio-display=no` 防止内嵌封面触发视频解码异常。
+- **Hi-Fi WASAPI 独占直通与实时信号路径（参考 `folia-major`）**：通过 `AudioSignalPath` / `AudioOutputDevice` 实时观测 `audio-params`、`audio-out-params`、`current-ao` 与 `audio-device-list`；开启 Windows WASAPI 独占直通（`audio-exclusive=yes`）时与均衡器严格互斥，自动旁路所有滤镜与 ReplayGain 并默认锁定硬件满音量（`volume=100`），实时诚实裁决 `Bit-Perfect 原生逐位无损` / `WASAPI 独占（设备采样率适配）` / `经过系统共享混音器（非独占无损）` / `10 段均衡器调音处理中`。
+- **10 段 ISO 倍频程参量均衡器（`AudioEffectConfig`）**：参考 `folia-major` 采用 `31Hz ~ 16kHz` 标准 10 段 1-Octave（`t=o:w=1.0`）64 位双精度浮点 `format=format=doublep,lavfi=[equalizer=...]` 与 8 套专业预设，配合 `computeDspHeadroomDb` 温和动态余量保护与 `replaygain-clip=no`，同时保持 `cache=no`、`audio-buffer=0.5`、`audio-pitch-correction=no`、`gapless-audio=yes`、`audio-stream-silence=yes`、`audio-swresample-o=filter_size=128,...` 与 `vid=no` / `audio-display=no`。
 - **本地歌单与播放队列**：通过 `Playlist` / `PlaylistRepository` 原子持久化本地自定义歌单，支持手动拖拽/上下移重排、6 维度字段升降序排序与一键固化顺序；播放队列支持**顺序播放、列表循环、单曲循环、随机播放（Fisher-Yates 洗牌，支持上一首回溯）**及整歌单顺序/随机直播。
 - 记住上次播放曲目、音量、播放模式、曲库目录、歌单列表、音效配置、窗口模式与壁纸配置。
 

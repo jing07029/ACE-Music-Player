@@ -1,3 +1,4 @@
+import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 import 'package:ace_music_player/domain/models/pure_stage_config.dart';
 import 'package:ace_music_player/domain/models/audio_effect_config.dart';
 import 'package:ace_music_player/domain/models/window_preferences.dart';
@@ -108,6 +109,21 @@ class FakeSettingsRepository implements SettingsRepository {
 }
 
 class FakeAudioPlayerService implements AudioPlayerService {
+  final signalPaths = StreamController<AudioSignalPath>.broadcast(sync: true);
+  final devices = StreamController<List<AudioOutputDevice>>.broadcast(
+    sync: true,
+  );
+  @override
+  Stream<AudioSignalPath> get signalPathStream => signalPaths.stream;
+  @override
+  Stream<List<AudioOutputDevice>> get audioDevicesStream => devices.stream;
+  final deviceHistory = <String>[];
+  final softwareVolumeHistory = <bool>[];
+  @override
+  Future<void> setAudioDevice(String id) async {
+    deviceHistory.add(id);
+  }
+
   final headroomHistory = <double>[];
   final exclusiveHistory = <bool>[];
   @override
@@ -116,7 +132,11 @@ class FakeAudioPlayerService implements AudioPlayerService {
   }
 
   @override
-  Future<void> setExclusiveAudio(bool value) async {
+  Future<void> setExclusiveAudio(
+    bool value, {
+    bool allowSoftwareVolume = false,
+  }) async {
+    softwareVolumeHistory.add(allowSoftwareVolume);
     exclusiveHistory.add(value);
   }
 
@@ -202,6 +222,8 @@ class FakeAudioPlayerService implements AudioPlayerService {
   @override
   Future<void> dispose() async {
     await Future.wait([
+      signalPaths.close(),
+      devices.close(),
       positions.close(),
       durations.close(),
       playing.close(),
@@ -232,6 +254,20 @@ class FakeWallpaperService implements WallpaperService {
 }
 
 class FakeDesktopWindowController implements DesktopWindowController {
+  final minimizeRequests = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get minimizeRequestedStream => minimizeRequests.stream;
+  @override
+  Future<void> setInterceptMinimize(bool enabled) async {
+    calls.add('interceptMinimize:$enabled');
+  }
+
+  @override
+  Future<void> setMiniAlwaysOnTop(bool alwaysOnTop) async {
+    calls.add('miniTop:$alwaysOnTop');
+  }
+
+  bool miniAlwaysOnTop = false;
   FakeDesktopWindowController({this.isDesktop = true});
   @override
   final bool isDesktop;
@@ -245,8 +281,9 @@ class FakeDesktopWindowController implements DesktopWindowController {
   }
 
   @override
-  Future<void> enterDesktopMiniMode() async {
+  Future<void> enterDesktopMiniMode({bool alwaysOnTop = false}) async {
     if (isDesktop) calls.add('enterMini');
+    miniAlwaysOnTop = alwaysOnTop;
   }
 
   @override

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/audio_effect_config.dart';
+import '../../domain/models/audio_signal_path.dart';
 import '../providers/audio_effect_provider.dart';
 import '../providers/window_provider.dart';
 import '../widgets/glass_panel.dart';
@@ -91,30 +92,104 @@ class SettingsPage extends ConsumerWidget {
           max: max,
           divisions: divisions,
           label: label,
-          onChanged: change,
+          onChanged: config.exclusiveAudioMode ? null : change,
         ),
       ],
     );
 
+    final verdictColor = switch (audio.signalPath.verdict) {
+      AudioSignalVerdict.bitPerfect => const Color(0xFF4ADE80),
+      AudioSignalVerdict.exclusiveResampled => const Color(0xFF60A5FA),
+      AudioSignalVerdict.sharedMixer => const Color(0xFFFBBF24),
+      AudioSignalVerdict.dspProcessed => accent,
+      AudioSignalVerdict.idle => Colors.white60,
+    };
+
     return ListView(
       children: [
-        section('AUDIO DSP // 声音修饰润色', '声音修饰润色 · Audio DSP', [
+        section('AUDIO DSP // 声音修饰润色', '声音控制与 Hi-Fi 无损输出', [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            margin: const EdgeInsets.only(bottom: 4),
+            key: const ValueKey('hifi-signal-path'),
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: accent.withValues(alpha: 0.24)),
+              color: verdictColor.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: verdictColor.withValues(alpha: 0.30)),
             ),
-            child: Text(
-              '128-tap 高精度重采样 · 自动防削波余量 -${computeDspHeadroomDb(config).toStringAsFixed(1)} dB${config.enabled ? '' : '（原声直出零滤波）'}',
-              style: TextStyle(
-                fontSize: 11,
-                fontFamily: 'monospace',
-                color: accent.withValues(alpha: 0.92),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: verdictColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        audio.signalPath.verdict.displayName,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: verdictColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  audio.signalPath.detail,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    color: Colors.white.withValues(alpha: 0.78),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '128-tap 高精度重采样 · 自动防削波余量 -${computeDspHeadroomDb(config).toStringAsFixed(1)} dB${config.exclusiveAudioMode ? '（独占旁路）' : (config.enabled ? '' : '（原声直出零滤波）')}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'monospace',
+                    color: Colors.white.withValues(alpha: 0.50),
+                  ),
+                ),
+              ],
             ),
+          ),
+          Text(
+            '输出设备',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.white.withValues(alpha: 0.70),
+            ),
+          ),
+          DropdownButton<String>(
+            key: const ValueKey('audio-output-device'),
+            value: audio.audioDevices.any((d) => d.name == config.audioDeviceId)
+                ? config.audioDeviceId
+                : 'auto',
+            isExpanded: true,
+            items: [
+              for (final device in audio.audioDevices)
+                DropdownMenuItem(
+                  value: device.name,
+                  child: Text(
+                    device.description,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) {
+              if (value != null) effects.setAudioDevice(value);
+            },
           ),
           SwitchListTile(
             key: const ValueKey('audio-exclusive-mode'),
@@ -134,9 +209,45 @@ class SettingsPage extends ConsumerWidget {
                 ? effects.setExclusiveAudioMode
                 : null,
           ),
+          if (config.exclusiveAudioMode) ...[
+            SwitchListTile(
+              key: const ValueKey('audio-exclusive-softvol'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('独占模式下允许软件音量调节'),
+              subtitle: Text(
+                config.exclusiveSoftwareVolume
+                    ? '软件音量会改变音频采样值，无法逐位直通'
+                    : '硬件直通 100% 满音量，逐位零损耗',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.52),
+                ),
+              ),
+              value: config.exclusiveSoftwareVolume,
+              onChanged: effects.setExclusiveSoftwareVolume,
+            ),
+            Container(
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: const Color(0xFF4ADE80).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(
+                  color: const Color(0xFF4ADE80).withValues(alpha: 0.26),
+                ),
+              ),
+              child: Text(
+                'Hi-Fi WASAPI 独占直通中：全部均衡器与音效处理已自动旁路以保证逐位无损（关闭上方独占开关后可启用均衡器）',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.85),
+                ),
+              ),
+            ),
+          ],
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('启用声音润色'),
+            title: const Text('启用 10 段均衡器'),
             subtitle: Text(
               config.enabled ? config.preset.displayName : '原声直出',
               style: TextStyle(
@@ -145,12 +256,12 @@ class SettingsPage extends ConsumerWidget {
               ),
             ),
             value: config.enabled,
-            onChanged: effects.setEnabled,
+            onChanged: config.exclusiveAudioMode ? null : effects.setEnabled,
           ),
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: effects.reset,
+              onPressed: config.exclusiveAudioMode ? null : effects.reset,
               child: const Text('重置默认'),
             ),
           ),
@@ -163,42 +274,26 @@ class SettingsPage extends ConsumerWidget {
                   key: ValueKey(preset.storageKey),
                   label: Text(preset.displayName),
                   selected: config.preset == preset,
-                  onSelected: (_) => effects.applyPreset(preset),
+                  onSelected: config.exclusiveAudioMode
+                      ? null
+                      : (_) => effects.applyPreset(preset),
                 ),
             ],
           ),
           const SizedBox(height: 18),
-          slider(
-            '立体声声场宽度',
-            config.stereoWidth,
-            0,
-            2.5,
-            250,
-            '${(config.stereoWidth * 100).round()}%（100% 为原声）',
-            effects.setStereoWidth,
-            'stereo-width',
-          ),
-          slider(
-            '虚拟空间声场',
-            config.spatialReverb,
-            0,
-            1,
-            100,
-            '${(config.spatialReverb * 100).round()}%',
-            effects.setSpatialReverb,
-            'spatial-reverb',
-          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('动态响度均衡'),
+            title: const Text('动态响度均衡（ReplayGain）'),
             value: config.loudnessNormalization,
-            onChanged: effects.setLoudnessNormalization,
+            onChanged: config.exclusiveAudioMode
+                ? null
+                : effects.setLoudnessNormalization,
           ),
           const SizedBox(height: 10),
           Divider(height: 1, color: Colors.white.withValues(alpha: 0.08)),
           const SizedBox(height: 12),
           Text(
-            'EQUALIZER // 5 段均衡器',
+            'EQUALIZER // 10 段 ISO 均衡器',
             style: TextStyle(
               fontSize: 10.5,
               fontFamily: 'monospace',
@@ -207,9 +302,9 @@ class SettingsPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 10),
-          for (var i = 0; i < 5; i++)
+          for (var i = 0; i < eqBandFrequencies.length; i++)
             slider(
-              const ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'][i],
+              eqBandLabels[i],
               config.eqGains[i],
               -12,
               12,
@@ -226,11 +321,34 @@ class SettingsPage extends ConsumerWidget {
         ]),
         section('WINDOW // 窗口控制', '窗口与显示设置', [
           SwitchListTile(
+            key: const ValueKey('desktop-mini-on-minimize'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('最小化主窗口时切换桌面悬浮窗'),
+            value: window.preferences.minimizeToDesktopWidgetOnMinimize,
+            onChanged: desktop
+                ? windows.setMinimizeToDesktopWidgetOnMinimize
+                : null,
+          ),
+          SwitchListTile(
+            key: const ValueKey('desktop-mini-always-on-top'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('桌面悬浮窗置顶显示（否则仅贴桌面底层）'),
+            subtitle: Text(
+              '关闭时仅贴于桌面底层（切回桌面可见、绝不遮挡其他软件）；开启后置顶显示在所有窗口上方',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.52),
+              ),
+            ),
+            value: window.preferences.miniWidgetAlwaysOnTop,
+            onChanged: desktop ? windows.setMiniAlwaysOnTop : null,
+          ),
+          SwitchListTile(
             key: const ValueKey('desktop-mini-on-close'),
             contentPadding: EdgeInsets.zero,
             title: const Text('关闭主窗口时保留桌面悬浮窗'),
             subtitle: Text(
-              '仅贴于桌面底层（不遮挡其他软件窗口），可在桌面切歌、还原或彻底退出',
+              '可在桌面悬浮窗切歌、还原或彻底退出，显示层级由置顶开关控制',
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.white.withValues(alpha: 0.52),
@@ -270,7 +388,7 @@ class SettingsPage extends ConsumerWidget {
             contentPadding: EdgeInsets.zero,
             title: const Text('全屏模式'),
             subtitle: Text(
-              'F11 · 全屏时自动隐藏状态栏与窗口按键，保持界面纯净',
+              'F11 · 全屏时隐藏标题栏与窗口按键，保留切歌与播放控制',
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.white.withValues(alpha: 0.52),

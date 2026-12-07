@@ -1,3 +1,8 @@
+import 'package:ace_music_player/domain/models/audio_signal_path.dart';
+import 'package:ace_music_player/presentation/providers/audio_effect_provider.dart';
+
+import 'pure_listening_page_test.dart' show mountStage;
+
 import 'package:ace_music_player/presentation/pages/settings_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +21,90 @@ import '../unit/track_model_test.dart' show sampleTrack;
 import 'app_smoke_test.dart' show MemoryLibraryRepository;
 
 void main() {
+  testWidgets(
+    'ten ISO bands, live signal path, devices and exclusive bypass UI',
+    (tester) async {
+      tester.view.physicalSize = const Size(1180, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final (container, audio, _) = await mountStage(tester, shell: true);
+      await tester.tap(find.text('音效与设置'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 10; i++) {
+        expect(find.byKey(ValueKey('eq-$i')), findsOneWidget);
+        expect(
+          tester.widget<Slider>(find.byKey(ValueKey('eq-$i'))).onChanged,
+          isNotNull,
+        );
+      }
+      expect(find.byKey(const ValueKey('stereo-width')), findsNothing);
+      expect(find.byKey(const ValueKey('spatial-reverb')), findsNothing);
+      expect(find.byKey(const ValueKey('hifi-signal-path')), findsOneWidget);
+      expect(find.text('待机'), findsOneWidget);
+      audio.devices.add(const [
+        AudioOutputDevice.auto,
+        AudioOutputDevice(name: 'wasapi/dac', description: 'USB DAC'),
+      ]);
+      audio.signalPaths.add(
+        AudioSignalPath.evaluate(
+          source: const AudioFormatSnapshot(sampleRate: 44100),
+          output: const AudioFormatSnapshot(sampleRate: 44100),
+          driver: 'wasapi',
+          exclusiveActive: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bit-Perfect 原生逐位无损'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('audio-output-device')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('USB DAC').last);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(audioEffectProvider).config.audioDeviceId,
+        'wasapi/dac',
+      );
+      audio.devices.add(const [AudioOutputDevice.auto]);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.byKey(const ValueKey('audio-output-device')),
+            )
+            .value,
+        'auto',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('audio-exclusive-mode')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('audio-exclusive-mode')));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(audioEffectProvider).config.exclusiveAudioMode,
+        true,
+      );
+      expect(find.textContaining('全部均衡器与音效处理已自动旁路'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('audio-exclusive-softvol')),
+        findsOneWidget,
+      );
+      for (var i = 0; i < 10; i++) {
+        expect(
+          tester.widget<Slider>(find.byKey(ValueKey('eq-$i'))).onChanged,
+          isNull,
+        );
+      }
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const ValueKey('lofi')))
+            .onSelected,
+        isNull,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   for (final size in [
     const Size(1180, 740),
     const Size(920, 620),
@@ -99,6 +188,8 @@ void main() {
       await tester.tap(find.text(size.width < 900 ? '设置' : '音效与设置').last);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.byKey(const ValueKey('stereoStudio')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('stereoStudio')));
       await tester.pumpAndSettle();
       expect(
@@ -125,7 +216,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.f11);
       await tester.pumpAndSettle();
       expect(controller.preferences.fullScreen, true);
-      // Fullscreen hides titlebar window controls AND bottom PlaybackBar completely.
+      // Fullscreen hides window controls and retains PlaybackBar.
       expect(
         find.descendant(
           of: find.byType(DesktopTitleBar),
@@ -133,7 +224,7 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('playback-track-info')), findsNothing);
+      expect(find.byKey(const ValueKey('playback-track-info')), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(controller.preferences.fullScreen, false);

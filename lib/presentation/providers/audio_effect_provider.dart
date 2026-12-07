@@ -1,3 +1,5 @@
+import '../../domain/models/audio_signal_path.dart';
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,8 +14,14 @@ final audioEffectProvider =
     );
 
 class AudioEffectState {
-  AudioEffectState({AudioEffectConfig? config, this.errorMessage})
-    : config = config ?? AudioEffectConfig.defaults;
+  AudioEffectState({
+    AudioEffectConfig? config,
+    this.errorMessage,
+    this.signalPath = const AudioSignalPath(),
+    this.audioDevices = const [AudioOutputDevice.auto],
+  }) : config = config ?? AudioEffectConfig.defaults;
+  final AudioSignalPath signalPath;
+  final List<AudioOutputDevice> audioDevices;
   final AudioEffectConfig config;
   final String? errorMessage;
 }
@@ -24,6 +32,27 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
   Future<void> _pendingFilter = Future.value();
   @override
   AudioEffectState build() {
+    final audio = ref.read(audioPlayerServiceProvider);
+    final signal = audio.signalPathStream.listen((path) {
+      state = AudioEffectState(
+        config: state.config,
+        signalPath: path,
+        audioDevices: state.audioDevices,
+        errorMessage: state.errorMessage,
+      );
+    });
+    final devices = audio.audioDevicesStream.listen((value) {
+      state = AudioEffectState(
+        config: state.config,
+        signalPath: state.signalPath,
+        audioDevices: List.unmodifiable(value),
+        errorMessage: state.errorMessage,
+      );
+    });
+    ref.onDispose(() {
+      unawaited(signal.cancel());
+      unawaited(devices.cancel());
+    });
     final revision = _revision;
     Future.microtask(() async {
       try {
@@ -31,7 +60,11 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
             .read(settingsRepositoryProvider)
             .loadAudioEffectConfig();
         if (!ref.mounted || revision != _revision) return;
-        state = AudioEffectState(config: config);
+        state = AudioEffectState(
+          config: config,
+          signalPath: state.signalPath,
+          audioDevices: state.audioDevices,
+        );
         await _apply(config);
       } catch (error) {
         _error(error);
@@ -44,6 +77,8 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     if (ref.mounted) {
       state = AudioEffectState(
         config: state.config,
+        signalPath: state.signalPath,
+        audioDevices: state.audioDevices,
         errorMessage: '音效操作失败：$error',
       );
     }
@@ -54,12 +89,23 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     _pendingFilter = _pendingFilter
         .then((_) async {
           if (ref.mounted) {
-            await audio.setDspHeadroom(computeDspHeadroomDb(config));
-            await audio.setExclusiveAudio(config.exclusiveAudioMode);
-            await audio.setAudioFilter(buildMpvAudioFilterGraph(config));
-            await audio.setReplayGain(
-              config.enabled && config.loudnessNormalization,
-            );
+            await audio.setAudioDevice(config.audioDeviceId);
+            if (config.exclusiveAudioMode) {
+              await audio.setAudioFilter('');
+              await audio.setReplayGain(false);
+              await audio.setDspHeadroom(0);
+              await audio.setExclusiveAudio(
+                true,
+                allowSoftwareVolume: config.exclusiveSoftwareVolume,
+              );
+            } else {
+              await audio.setExclusiveAudio(false);
+              await audio.setAudioFilter(buildMpvAudioFilterGraph(config));
+              await audio.setDspHeadroom(computeDspHeadroomDb(config));
+              await audio.setReplayGain(
+                config.enabled && config.loudnessNormalization,
+              );
+            }
           }
         })
         .catchError((Object error) => _error(error));
@@ -68,7 +114,11 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
 
   Future<void> _update(AudioEffectConfig config) async {
     ++_revision;
-    state = AudioEffectState(config: config);
+    state = AudioEffectState(
+      config: config,
+      signalPath: state.signalPath,
+      audioDevices: state.audioDevices,
+    );
     final settings = ref.read(settingsRepositoryProvider);
     _pendingSave = _pendingSave
         .then((_) => settings.saveAudioEffectConfig(config))
@@ -76,6 +126,11 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     await Future.wait([_apply(config), _pendingSave]);
   }
 
+  Future<void> setAudioDevice(String id) => _update(
+    state.config.copyWith(audioDeviceId: id.trim().isEmpty ? 'auto' : id),
+  );
+  Future<void> setExclusiveSoftwareVolume(bool allow) =>
+      _update(state.config.copyWith(exclusiveSoftwareVolume: allow));
   Future<void> setExclusiveAudioMode(bool value) =>
       _update(state.config.copyWith(exclusiveAudioMode: value));
   Future<void> setEnabled(bool value) =>
@@ -84,6 +139,9 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     AudioEffectConfig.forPreset(
       preset,
       exclusiveAudioMode: state.config.exclusiveAudioMode,
+    ).copyWith(
+      audioDeviceId: state.config.audioDeviceId,
+      exclusiveSoftwareVolume: state.config.exclusiveSoftwareVolume,
     ),
   );
   Future<void> setStereoWidth(double value) =>

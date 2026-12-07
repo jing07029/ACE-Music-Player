@@ -1,3 +1,5 @@
+import '../../domain/models/audio_signal_path.dart';
+
 abstract interface class AudioPlayerService {
   Stream<Duration> get positionStream;
   Stream<Duration> get durationStream;
@@ -5,6 +7,9 @@ abstract interface class AudioPlayerService {
   Stream<bool> get completedStream;
   Stream<double> get volumeStream;
   Stream<String> get errorStream;
+  Stream<AudioSignalPath> get signalPathStream;
+  Stream<List<AudioOutputDevice>> get audioDevicesStream;
+  Future<void> setAudioDevice(String deviceId);
   Future<void> open(String filePath, {bool play = true});
   Future<void> play();
   Future<void> pause();
@@ -14,7 +19,10 @@ abstract interface class AudioPlayerService {
   Future<void> setAudioFilter(String filterGraph);
   Future<void> setReplayGain(bool enabled);
   Future<void> setDspHeadroom(double headroomDb);
-  Future<void> setExclusiveAudio(bool enabled);
+  Future<void> setExclusiveAudio(
+    bool enabled, {
+    bool allowSoftwareVolume = false,
+  });
   Future<void> stop();
   Future<void> dispose();
 }

@@ -1,3 +1,5 @@
+import 'package:ace_music_player/presentation/widgets/desktop_title_bar.dart';
+import 'package:ace_music_player/presentation/widgets/playback_bar.dart';
 import 'package:ace_music_player/presentation/pages/pure_listening_page.dart';
 import 'package:ace_music_player/presentation/pages/settings_page.dart';
 import 'package:ace_music_player/presentation/providers/playback_provider.dart';
@@ -10,6 +12,35 @@ import '../unit/track_model_test.dart' show sampleTrack;
 import 'pure_listening_page_test.dart' show mountStage;
 
 void main() {
+  testWidgets('title bar and playback dock enter mini with one click', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1180, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final (container, _, _) = await mountStage(tester, shell: true);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PlaybackBar),
+        matching: find.byTooltip('切换桌面悬浮窗'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopMiniWidget), findsOneWidget);
+    await container.read(windowProvider.notifier).exitDesktopMiniMode();
+    await container.read(windowProvider.notifier).setBorderless(true);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DesktopTitleBar),
+        matching: find.byTooltip('切换桌面悬浮窗'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopMiniWidget), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'settings close enters 350x88 mini; transport, seek, drag, restore and quit',
     (tester) async {
@@ -91,6 +122,43 @@ void main() {
     },
   );
 
+  for (final native in [true, false]) {
+    testWidgets('settings minimize toggle enters mini native=$native', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1180, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final (container, _, windows) = await mountStage(tester, shell: true);
+      await tester.tap(find.text('音效与设置'));
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('desktop-mini-on-minimize'));
+      await tester.scrollUntilVisible(
+        toggle,
+        240,
+        scrollable: find
+            .descendant(
+              of: find.byType(SettingsPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      if (native) {
+        windows.minimizeRequests.add(null);
+      } else {
+        await container.read(windowProvider.notifier).minimize();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopMiniWidget), findsOneWidget);
+      expect(windows.calls, contains('enterMini'));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('closing pure stage pops route and reveals mini', (tester) async {
     final (container, _, windows) = await mountStage(tester, shell: true);
     await container

@@ -26,6 +26,8 @@ class FlutterWindow : public Win32Window {
 
  private:
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> mini_channel_;
+  bool intercept_minimize_ = false;
+  bool mini_always_on_top_ = false;
   bool intercept_close_ = false;
   bool force_closing_ = false;
   bool desktop_mini_mode_ = false;

@@ -15,6 +15,59 @@ class DelayedWindowSettings extends FakeSettingsRepository {
 }
 
 void main() {
+  test('new mini preferences default, equality and JSON compatibility', () {
+    final legacy = WindowPreferences.fromJson({'borderless': true});
+    expect(legacy.minimizeToDesktopWidgetOnMinimize, false);
+    expect(legacy.miniWidgetAlwaysOnTop, false);
+    final prefs = legacy.copyWith(
+      minimizeToDesktopWidgetOnMinimize: true,
+      miniWidgetAlwaysOnTop: true,
+    );
+    expect(WindowPreferences.fromJson(prefs.toJson()), prefs);
+    expect(WindowPreferences.fromJson(prefs.toJson()).hashCode, prefs.hashCode);
+    expect(prefs, isNot(legacy));
+  });
+  for (final native in [true, false]) {
+    test('minimize enters mini via native=$native and syncs topmost', () async {
+      final controller = FakeDesktopWindowController();
+      final settings = FakeSettingsRepository()
+        ..windowPreferences = const WindowPreferences(
+          minimizeToDesktopWidgetOnMinimize: true,
+          miniWidgetAlwaysOnTop: true,
+        );
+      final c = ProviderContainer(
+        overrides: [
+          settingsRepositoryProvider.overrideWithValue(settings),
+          desktopWindowControllerProvider.overrideWithValue(controller),
+        ],
+      );
+      addTearDown(c.dispose);
+      addTearDown(controller.minimizeRequests.close);
+      final n = c.read(windowProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        controller.calls,
+        containsAll(['interceptMinimize:true', 'miniTop:true']),
+      );
+      if (native) {
+        controller.minimizeRequests.add(null);
+        await Future<void>.delayed(Duration.zero);
+      } else {
+        await n.minimize();
+      }
+      expect(c.read(windowProvider).isDesktopMiniMode, true);
+      expect(controller.miniAlwaysOnTop, true);
+      expect(controller.calls, isNot(contains('minimize')));
+      await n.setMiniAlwaysOnTop(false);
+      expect(controller.calls.last, 'miniTop:false');
+      expect(settings.windowPreferences.miniWidgetAlwaysOnTop, false);
+      await n.exitDesktopMiniMode();
+      await n.setMinimizeToDesktopWidgetOnMinimize(false);
+      expect(controller.calls, contains('interceptMinimize:false'));
+      await n.minimize();
+      expect(controller.calls.last, 'minimize');
+    });
+  }
   for (final enabled in [true, false]) {
     for (final native in [true, false]) {
       test('close enabled=$enabled native=$native', () async {

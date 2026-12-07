@@ -1,3 +1,5 @@
+import 'package:ace_music_player/domain/models/audio_signal_path.dart';
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,49 +10,104 @@ import 'package:ace_music_player/core/utils/audio_filter_builder.dart';
 import 'package:ace_music_player/data/storage/settings_repository_impl.dart';
 
 void main() {
-  test(
-    'exclusive mode backward compatibility and exact effective gain headroom',
-    () {
-      expect(AudioEffectConfig.fromJson({}).exclusiveAudioMode, false);
-      final config = AudioEffectConfig.forPreset(
-        AudioEffectPreset.bassBoost,
-        exclusiveAudioMode: true,
-      );
-      expect(AudioEffectConfig.fromJson(config.toJson()), config);
-      expect(config.copyWith().exclusiveAudioMode, true);
-      expect(config.copyWith(exclusiveAudioMode: false), isNot(config));
-      expect(computeDspHeadroomDb(config), closeTo(4.525, 0.001));
-      expect(computeDspHeadroomDb(config.copyWith(enabled: false)), 0);
-      expect(
-        computeDspHeadroomDb(
-          AudioEffectConfig(enabled: true, eqGains: [-12, -1, 0, -2, -3]),
-        ),
-        0,
-      );
-      expect(
-        computeDspHeadroomDb(AudioEffectConfig(enabled: true, eqGains: [0.09])),
-        0,
-      );
-      expect(
-        computeDspHeadroomDb(
-          AudioEffectConfig.forPreset(AudioEffectPreset.acgBright),
-        ),
-        inExclusiveRange(1, 14),
-      );
-      expect(
-        computeDspHeadroomDb(
-          AudioEffectConfig(enabled: true, eqGains: [12, 12, 12, 12, 12]),
-        ),
-        14,
-      );
-      expect(
-        computeDspHeadroomDb(
-          AudioEffectConfig(enabled: true, stereoWidth: 2.5),
-        ),
-        closeTo(3.22, 0.001),
-      );
-    },
-  );
+  test('exclusive bypass and bounded gentle headroom', () {
+    final config = AudioEffectConfig.forPreset(AudioEffectPreset.bassBoost);
+    expect(computeDspHeadroomDb(config), closeTo(4.4, 0.001));
+    expect(computeDspHeadroomDb(config.copyWith(exclusiveAudioMode: true)), 0);
+    expect(
+      buildMpvAudioFilterGraph(config.copyWith(exclusiveAudioMode: true)),
+      '',
+    );
+    expect(computeDspHeadroomDb(config.copyWith(enabled: false)), 0);
+    expect(
+      computeDspHeadroomDb(
+        AudioEffectConfig(enabled: true, eqGains: [-12, -1, 0]),
+      ),
+      0,
+    );
+    expect(
+      computeDspHeadroomDb(AudioEffectConfig(enabled: true, eqGains: [12])),
+      8,
+    );
+    expect(
+      computeDspHeadroomDb(
+        AudioEffectConfig(enabled: true, stereoWidth: 2.5, spatialReverb: 1),
+      ),
+      0,
+    );
+  });
+  test('legacy five bands migrate and new output preferences round trip', () {
+    final config = AudioEffectConfig.fromJson({
+      'eqGains': [1, 2, 3, 4, 5],
+    });
+    expect(config.eqGains, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+    expect(config.audioDeviceId, 'auto');
+    expect(config.exclusiveSoftwareVolume, false);
+    final output = config.copyWith(
+      audioDeviceId: 'wasapi/device',
+      exclusiveSoftwareVolume: true,
+    );
+    expect(AudioEffectConfig.fromJson(output.toJson()), output);
+    expect(output, isNot(config));
+    expect(eqBandFrequencies, [
+      31,
+      62,
+      125,
+      250,
+      500,
+      1000,
+      2000,
+      4000,
+      8000,
+      16000,
+    ]);
+    expect(AudioEffectPreset.values.length, 9);
+  });
+  test('signal verdict requires confirmed WASAPI, matching rates and no processing', () {
+    AudioSignalPath evaluate({
+      bool exclusive = true,
+      bool dsp = false,
+      bool replay = false,
+      bool volume = false,
+      int? rate = 44100,
+      String driver = 'wasapi',
+      int? sourceRate = 44100,
+    }) => AudioSignalPath.evaluate(
+      source: AudioFormatSnapshot(
+        sampleRate: sourceRate,
+        format: 's16',
+        channels: 'stereo',
+      ),
+      output: AudioFormatSnapshot(sampleRate: rate),
+      driver: driver,
+      exclusiveActive: exclusive,
+      dspActive: dsp,
+      replayGainActive: replay,
+      softwareVolumeActive: volume,
+    );
+    expect(evaluate().verdict, AudioSignalVerdict.bitPerfect);
+    expect(evaluate(exclusive: false).verdict, AudioSignalVerdict.sharedMixer);
+    expect(
+      evaluate(driver: 'audiotrack').verdict,
+      AudioSignalVerdict.sharedMixer,
+    );
+    expect(
+      evaluate(rate: 48000).verdict,
+      AudioSignalVerdict.exclusiveResampled,
+    );
+    expect(evaluate(dsp: true).verdict, AudioSignalVerdict.dspProcessed);
+    expect(
+      evaluate(replay: true).verdict,
+      isNot(AudioSignalVerdict.bitPerfect),
+    );
+    expect(
+      evaluate(volume: true).verdict,
+      isNot(AudioSignalVerdict.bitPerfect),
+    );
+    expect(evaluate(sourceRate: null).verdict, AudioSignalVerdict.idle);
+    expect(evaluate(rate: null).verdict, AudioSignalVerdict.idle);
+    expect(evaluate().source.displayText, '44.1 kHz / s16 / stereo');
+  });
   test('defaults, clamps, immutable fixed bands and manual custom', () {
     final defaults = AudioEffectConfig.defaults;
     expect(defaults.enabled, false);
@@ -58,7 +115,7 @@ void main() {
     expect(defaults.stereoWidth, 1);
     expect(defaults.spatialReverb, 0);
     expect(defaults.loudnessNormalization, false);
-    expect(defaults.eqGains, [0, 0, 0, 0, 0]);
+    expect(defaults.eqGains, List.filled(10, 0));
     final config = AudioEffectConfig(
       stereoWidth: 99,
       spatialReverb: -1,
@@ -66,9 +123,9 @@ void main() {
     );
     expect(config.stereoWidth, 2.5);
     expect(config.spatialReverb, 0);
-    expect(config.eqGains, [-12, 12, 0, 0, 0]);
+    expect(config.eqGains, [-12, 12, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(() => config.eqGains[0] = 1, throwsUnsupportedError);
-    expect(AudioEffectConfig(eqGains: List.filled(8, 1)).eqGains.length, 5);
+    expect(AudioEffectConfig(eqGains: List.filled(8, 1)).eqGains.length, 10);
     expect(AudioEffectConfig(stereoWidth: double.nan).stereoWidth, 1);
     expect(AudioEffectConfig(spatialReverb: 5).spatialReverb, 1);
     expect(AudioEffectConfig(stereoWidth: -1).stereoWidth, 0);
@@ -120,12 +177,9 @@ void main() {
     expect(graph(loud: true), '');
     expect(
       graph(eq: [2, 0, -1]),
-      'format=format=doublep,lavfi=[equalizer=f=60:t=q:w=1.41:g=2.0,equalizer=f=910:t=q:w=1.41:g=-1.0]',
+      'format=format=doublep,lavfi=[equalizer=f=31:t=o:w=1.0:g=2.0,equalizer=f=125:t=o:w=1.0:g=-1.0]',
     );
-    expect(
-      graph(width: 0),
-      startsWith('format=format=doublep:channels=mono,lavfi=[equalizer='),
-    );
+    expect(graph(width: 0), '');
     for (final preset in AudioEffectPreset.values) {
       final result = buildMpvAudioFilterGraph(
         AudioEffectConfig.forPreset(preset),
@@ -139,8 +193,8 @@ void main() {
         expect(result, contains('lavfi=[equalizer='));
       }
     }
-    expect(graph(width: 1.25), contains('equalizer=f=10000'));
-    expect(graph(reverb: 0.5), contains('equalizer=f=160'));
+    expect(graph(width: 1.25), '');
+    expect(graph(reverb: 0.5), '');
     final extreme = graph(width: 2.5, eq: [12, -12, 12, -12, 12], reverb: 1);
     for (final gain in RegExp(r'g=(-?[0-9.]+)').allMatches(extreme)) {
       expect(double.parse(gain[1]!), inInclusiveRange(-12, 12));

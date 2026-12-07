@@ -39,7 +39,26 @@ bool FlutterWindow::OnCreate() {
         return;
       }
       intercept_close_ = *enabled;
+    } else if (method == "setInterceptMinimize" || method == "setMiniAlwaysOnTop") {
+      const auto* enabled = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+      if (!enabled) { result->Error("invalid_arguments", "Expected bool"); return; }
+      if (method == "setInterceptMinimize") {
+        intercept_minimize_ = *enabled;
+      } else {
+        mini_always_on_top_ = *enabled;
+        if (desktop_mini_mode_) {
+          if (!mini_always_on_top_) {
+            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+          }
+          SetWindowPos(hwnd, mini_always_on_top_ ? HWND_TOPMOST : HWND_BOTTOM,
+                       0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+          if (flutter_controller_) flutter_controller_->ForceRedraw();
+        }
+      }
     } else if (method == "enterDesktopMiniMode") {
+      const auto* top = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+      mini_always_on_top_ = top ? *top : false;
       if (!desktop_mini_mode_) {
         saved_style_ = GetWindowLongPtr(hwnd, GWL_STYLE);
         saved_ex_style_ = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
@@ -73,13 +92,15 @@ bool FlutterWindow::OnCreate() {
         SetWindowLongPtr(
             hwnd, GWL_EXSTYLE,
             (saved_ex_style_ & ~(WS_EX_TOPMOST | WS_EX_APPWINDOW)) |
-                WS_EX_TOOLWINDOW);
+                WS_EX_TOOLWINDOW | (mini_always_on_top_ ? WS_EX_TOPMOST : 0));
         // Explicitly leave the topmost band before pinning to the bottom.
-        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+        if (!mini_always_on_top_) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        SetWindowPos(hwnd, HWND_BOTTOM, work.right - width - margin,
+        SetWindowPos(hwnd, mini_always_on_top_ ? HWND_TOPMOST : HWND_BOTTOM, work.right - width - margin,
                      work.bottom - height - margin, width, height,
                      SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        ShowWindow(hwnd, SW_SHOWNA);
+        if (flutter_controller_) flutter_controller_->ForceRedraw();
       }
     } else if (method == "exitDesktopMiniMode") {
       if (desktop_mini_mode_) {
@@ -166,9 +187,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     }
     return 0;
   }
+  if (message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_MINIMIZE &&
+      intercept_minimize_ && !desktop_mini_mode_ && mini_channel_) {
+    mini_channel_->InvokeMethod("onMinimizeRequested", nullptr);
+    return 0;
+  }
   if (desktop_mini_mode_ && message == WM_WINDOWPOSCHANGING) {
     auto* pos = reinterpret_cast<WINDOWPOS*>(lparam);
-    pos->hwndInsertAfter = HWND_BOTTOM;
+    pos->hwndInsertAfter = mini_always_on_top_ ? HWND_TOPMOST : HWND_BOTTOM;
     pos->flags &= ~SWP_NOZORDER;
   }
   if (desktop_mini_mode_ && message == WM_GETMINMAXINFO) {

@@ -149,9 +149,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     ],
                                   ),
                                 ),
-                                // In fullscreen, hide the persistent bottom dock for
-                                // a clean, distraction-free full-canvas experience.
-                                if (!isFullScreen) ...[
+                                // Keep transport available in fullscreen.
+                                ...[
                                   const SizedBox(height: 14),
                                   PlaybackBar(
                                     onOpenLyrics: () => _select(3),

@@ -173,8 +173,12 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.f11);
       await tester.pumpAndSettle();
       expect(windows.preferences.fullScreen, true);
-      // Fullscreen must be 100% pure: zero bottom bar and zero min/max/close buttons.
-      expect(find.byKey(const ValueKey('stage-bottom-hud')), findsNothing);
+      // Fullscreen retains transport and hides window chrome.
+      expect(find.byKey(const ValueKey('stage-bottom-hud')), findsOneWidget);
+      expect(find.byTooltip('上一首'), findsOneWidget);
+      expect(find.byTooltip('下一首'), findsOneWidget);
+      await tester.tap(find.byTooltip(audio.isPlaying ? '暂停' : '播放'));
+      await tester.pumpAndSettle();
       expect(find.byTooltip('最小化'), findsNothing);
       expect(find.byTooltip('最大化 / 还原'), findsNothing);
       expect(find.byTooltip('关闭'), findsNothing);
@@ -195,34 +199,76 @@ void main() {
     },
   );
   testWidgets(
-    'HUD hides after 3.5 seconds, hover and touch wake, drag stays visible',
+    'fullscreen HUD hides after 3.5 seconds, hover and touch wake, drag stays visible',
     (tester) async {
-      await mountStage(tester);
+      final (container, _, _) = await mountStage(tester);
+      await container.read(windowProvider.notifier).setFullScreen(true);
+      await tester.pumpAndSettle();
       double opacity() => tester
           .widget<AnimatedOpacity>(find.byKey(const ValueKey('stage-top-hud')))
           .opacity;
       await tester.pump(const Duration(milliseconds: 3500));
       await tester.pumpAndSettle();
       expect(opacity(), 0);
+      expect(
+        tester
+            .widget<AnimatedOpacity>(
+              find.byKey(const ValueKey('stage-bottom-hud')),
+            )
+            .opacity,
+        0,
+      );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: const Offset(5, 200));
       await mouse.moveTo(const Offset(50, 200));
       await tester.pumpAndSettle();
       expect(opacity(), 1);
+      expect(
+        tester
+            .widget<AnimatedOpacity>(
+              find.byKey(const ValueKey('stage-bottom-hud')),
+            )
+            .opacity,
+        1,
+      );
       final slider = find.byKey(const ValueKey('stage-progress'));
       final touch = await tester.startGesture(tester.getCenter(slider));
       await touch.moveBy(const Offset(40, 0));
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(opacity(), 1);
+      expect(
+        tester
+            .widget<AnimatedOpacity>(
+              find.byKey(const ValueKey('stage-bottom-hud')),
+            )
+            .opacity,
+        1,
+      );
       await touch.up();
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 3500));
       await tester.pumpAndSettle();
       expect(opacity(), 0);
+      expect(
+        tester
+            .widget<AnimatedOpacity>(
+              find.byKey(const ValueKey('stage-bottom-hud')),
+            )
+            .opacity,
+        0,
+      );
       await tester.tapAt(const Offset(50, 200));
       await tester.pumpAndSettle();
       expect(opacity(), 1);
+      expect(
+        tester
+            .widget<AnimatedOpacity>(
+              find.byKey(const ValueKey('stage-bottom-hud')),
+            )
+            .opacity,
+        1,
+      );
       await mouse.removePointer();
       await tester.pumpWidget(const SizedBox());
     },
