@@ -1,0 +1,16 @@
+abstract interface class AudioPlayerService {
+  Stream<Duration> get positionStream;
+  Stream<Duration> get durationStream;
+  Stream<bool> get playingStream;
+  Stream<bool> get completedStream;
+  Stream<double> get volumeStream;
+  Stream<String> get errorStream;
+  Future<void> open(String filePath, {bool play = true});
+  Future<void> play();
+  Future<void> pause();
+  Future<void> playOrPause();
+  Future<void> seek(Duration position);
+  Future<void> setVolume(double volume);
+  Future<void> stop();
+  Future<void> dispose();
+}

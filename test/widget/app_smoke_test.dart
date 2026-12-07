@@ -1,3 +1,7 @@
+import 'package:ace_music_player/presentation/providers/playback_provider.dart';
+
+import '../support/playback_fakes.dart';
+
 import 'dart:async';
 
 import 'package:ace_music_player/app.dart';
@@ -65,6 +69,14 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            audioPlayerServiceProvider.overrideWith((ref) {
+              final audio = FakeAudioPlayerService();
+              ref.onDispose(audio.dispose);
+              return audio;
+            }),
+            settingsRepositoryProvider.overrideWithValue(
+              FakeSettingsRepository(),
+            ),
             libraryRepositoryProvider.overrideWithValue(
               MemoryLibraryRepository(LibraryIndex()),
             ),
@@ -119,7 +131,17 @@ void main() {
       );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [libraryRepositoryProvider.overrideWithValue(repository)],
+          overrides: [
+            audioPlayerServiceProvider.overrideWith((ref) {
+              final audio = FakeAudioPlayerService();
+              ref.onDispose(audio.dispose);
+              return audio;
+            }),
+            settingsRepositoryProvider.overrideWithValue(
+              FakeSettingsRepository(),
+            ),
+            libraryRepositoryProvider.overrideWithValue(repository),
+          ],
           child: const AceMusicPlayerApp(),
         ),
       );
@@ -129,7 +151,17 @@ void main() {
       expect(find.text('02:03'), findsNWidgets(2));
       await tester.tap(find.byKey(const ValueKey('track-one')));
       await tester.pumpAndSettle();
-      expect(find.text('歌曲一 · 歌手、歌手二'), findsOneWidget);
+      expect(find.text('歌曲一'), findsNWidgets(2));
+      expect(find.byTooltip('暂停'), findsOneWidget);
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('播放'), findsOneWidget);
+      await tester.tap(find.byTooltip('下一首'));
+      await tester.pumpAndSettle();
+      expect(find.text('Song two'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('列表循环'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('单曲循环'), findsOneWidget);
       expect(
         tester
             .widget<ListTile>(find.byKey(const ValueKey('track-one')))
@@ -164,7 +196,17 @@ void main() {
       );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [libraryRepositoryProvider.overrideWithValue(repository)],
+          overrides: [
+            audioPlayerServiceProvider.overrideWith((ref) {
+              final audio = FakeAudioPlayerService();
+              ref.onDispose(audio.dispose);
+              return audio;
+            }),
+            settingsRepositoryProvider.overrideWithValue(
+              FakeSettingsRepository(),
+            ),
+            libraryRepositoryProvider.overrideWithValue(repository),
+          ],
           child: const AceMusicPlayerApp(),
         ),
       );

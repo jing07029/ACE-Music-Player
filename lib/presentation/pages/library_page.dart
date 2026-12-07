@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/utils/duration_formatter.dart';
 import '../../domain/models/track.dart';
 import '../providers/library_provider.dart';
+import '../providers/playback_provider.dart';
 import '../widgets/glass_panel.dart';
 
 class LibraryPage extends ConsumerWidget {
@@ -14,6 +15,7 @@ class LibraryPage extends ConsumerWidget {
   final bool folders;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final playback = ref.watch(playbackProvider);
     final state = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);
     final busy = state.isLoading || state.isScanning;
@@ -166,9 +168,17 @@ class LibraryPage extends ConsumerWidget {
               child: GlassPanel(
                 child: ListTile(
                   key: ValueKey('track-${track.id}'),
-                  selected: state.selectedTrackId == track.id,
+                  selected:
+                      playback.currentTrack?.id == track.id ||
+                      state.selectedTrackId == track.id,
                   selectedTileColor: Colors.white.withValues(alpha: 0.12),
-                  leading: _Cover(track: track),
+                  leading: playback.currentTrack?.id == track.id
+                      ? Icon(
+                          playback.isPlaying
+                              ? Icons.volume_up
+                              : Icons.pause_circle_outline,
+                        )
+                      : _Cover(track: track),
                   title: Text(
                     track.title,
                     maxLines: 1,
@@ -192,7 +202,12 @@ class LibraryPage extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  onTap: () => notifier.selectTrack(track.id),
+                  onTap: () {
+                    notifier.selectTrack(track.id);
+                    ref
+                        .read(playbackProvider.notifier)
+                        .playTrack(track, queue: tracks);
+                  },
                 ),
               ),
             ),

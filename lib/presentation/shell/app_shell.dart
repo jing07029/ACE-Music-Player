@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/library_provider.dart';
+import '../widgets/playback_bar.dart';
 import '../pages/library_page.dart';
 
 import '../widgets/glass_panel.dart';
@@ -55,7 +55,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const _PlaybackPlaceholder(),
+                    const PlaybackBar(),
                     if (!wide) ...[
                       const SizedBox(height: 8),
                       NavigationBar(
@@ -171,54 +171,6 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _PlaybackPlaceholder extends ConsumerWidget {
-  const _PlaybackPlaceholder();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(libraryProvider);
-    final selected = state.index.tracks
-        .where((t) => t.id == state.selectedTrackId)
-        .firstOrNull;
-    return GlassPanel(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Row(
-          children: [
-            const Icon(Icons.album_outlined, size: 36, color: Colors.white38),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                selected == null
-                    ? '暂无播放曲目'
-                    : '${selected.title} · ${selected.artist}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white60),
-              ),
-            ),
-            const IconButton(
-              onPressed: null,
-              tooltip: '上一首',
-              icon: Icon(Icons.skip_previous_rounded),
-            ),
-            const IconButton(
-              onPressed: null,
-              tooltip: '播放',
-              icon: Icon(Icons.play_arrow_rounded),
-            ),
-            const IconButton(
-              onPressed: null,
-              tooltip: '下一首',
-              icon: Icon(Icons.skip_next_rounded),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
