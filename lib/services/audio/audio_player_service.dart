@@ -11,6 +11,7 @@ abstract interface class AudioPlayerService {
   Future<void> playOrPause();
   Future<void> seek(Duration position);
   Future<void> setVolume(double volume);
+  Future<void> setAudioFilter(String filterGraph);
   Future<void> stop();
   Future<void> dispose();
 }

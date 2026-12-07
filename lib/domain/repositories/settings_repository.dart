@@ -1,7 +1,13 @@
+import '../models/audio_effect_config.dart';
+import '../models/window_preferences.dart';
 import '../models/wallpaper_config.dart';
 import '../models/playback_preferences.dart';
 
 abstract interface class SettingsRepository {
+  Future<AudioEffectConfig> loadAudioEffectConfig();
+  Future<void> saveAudioEffectConfig(AudioEffectConfig config);
+  Future<WindowPreferences> loadWindowPreferences();
+  Future<void> saveWindowPreferences(WindowPreferences preferences);
   Future<List<String>> loadLyricDirectories();
   Future<void> saveLyricDirectories(List<String> directories);
   Future<WallpaperConfig> loadWallpaperConfig();

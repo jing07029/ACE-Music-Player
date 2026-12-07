@@ -1,0 +1,118 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ace_music_player/domain/models/audio_effect_config.dart';
+import 'package:ace_music_player/domain/models/window_preferences.dart';
+import 'package:ace_music_player/core/utils/audio_filter_builder.dart';
+import 'package:ace_music_player/data/storage/settings_repository_impl.dart';
+
+void main() {
+  test('defaults, clamps, immutable fixed bands and manual custom', () {
+    final defaults = AudioEffectConfig.defaults;
+    expect(defaults.enabled, false);
+    expect(defaults.preset, AudioEffectPreset.pureDirect);
+    expect(defaults.stereoWidth, 1);
+    expect(defaults.spatialReverb, 0);
+    expect(defaults.loudnessNormalization, false);
+    expect(defaults.eqGains, [0, 0, 0, 0, 0]);
+    final config = AudioEffectConfig(
+      stereoWidth: 99,
+      spatialReverb: -1,
+      eqGains: [-99, 99, double.nan],
+    );
+    expect(config.stereoWidth, 2.5);
+    expect(config.spatialReverb, 0);
+    expect(config.eqGains, [-12, 12, 0, 0, 0]);
+    expect(() => config.eqGains[0] = 1, throwsUnsupportedError);
+    expect(AudioEffectConfig(eqGains: List.filled(8, 1)).eqGains.length, 5);
+    expect(AudioEffectConfig(stereoWidth: double.nan).stereoWidth, 1);
+    expect(AudioEffectConfig(spatialReverb: 5).spatialReverb, 1);
+    expect(AudioEffectConfig(stereoWidth: -1).stereoWidth, 0);
+    expect(
+      defaults.copyWith(stereoWidth: 1.2).preset,
+      AudioEffectPreset.custom,
+    );
+  });
+  test('every preset is bounded and round trips JSON and storage keys', () {
+    for (final preset in AudioEffectPreset.values) {
+      final config = AudioEffectConfig.forPreset(preset);
+      expect(config.enabled, preset != AudioEffectPreset.pureDirect);
+      expect(config.preset, preset);
+      expect(config.stereoWidth, inInclusiveRange(0, 2.5));
+      expect(config.spatialReverb, inInclusiveRange(0, 1));
+      expect(config.eqGains, everyElement(inInclusiveRange(-12, 12)));
+      final restored = AudioEffectConfig.fromJson(
+        jsonDecode(jsonEncode(config.toJson())) as Map<String, dynamic>,
+      );
+      expect(restored, config);
+      expect(restored.hashCode, config.hashCode);
+      expect(AudioEffectPreset.fromStorageKey(preset.storageKey), preset);
+      expect(preset.displayName, isNotEmpty);
+    }
+    expect(
+      AudioEffectPreset.fromStorageKey('future'),
+      AudioEffectPreset.pureDirect,
+    );
+    expect(AudioEffectConfig.fromJson({}), AudioEffectConfig.defaults);
+  });
+  test('filter syntax and deterministic ordering', () {
+    String graph({
+      double width = 1,
+      List<double> eq = const [],
+      double reverb = 0,
+      bool loud = false,
+    }) => buildMpvAudioFilterGraph(
+      AudioEffectConfig(
+        enabled: true,
+        stereoWidth: width,
+        eqGains: eq,
+        spatialReverb: reverb,
+        loudnessNormalization: loud,
+      ),
+    );
+    expect(buildMpvAudioFilterGraph(AudioEffectConfig(stereoWidth: 2)), '');
+    expect(graph(), '');
+    expect(graph(width: 1.01, eq: [0.09], reverb: 0.01), '');
+    expect(graph(width: 1.25), 'lavfi=[extrastereo=m=1.25]');
+    expect(
+      graph(eq: [2, 0, -1]),
+      'lavfi=[equalizer=f=60:t=q:w=1.41:g=2.0,equalizer=f=910:t=q:w=1.41:g=-1.0]',
+    );
+    expect(graph(reverb: 0.5), 'lavfi=[aecho=0.88:0.86:37|67:0.19|0.10]');
+    expect(graph(loud: true), 'lavfi=[dynaudnorm=f=150:g=15:p=0.90]');
+    expect(
+      graph(width: 1.25, eq: [2], reverb: 0.5, loud: true),
+      'lavfi=[extrastereo=m=1.25,equalizer=f=60:t=q:w=1.41:g=2.0,aecho=0.88:0.86:37|67:0.19|0.10,dynaudnorm=f=150:g=15:p=0.90]',
+    );
+  });
+  test(
+    'window values and settings persistence, corrupt data fallback',
+    () async {
+      const prefs = WindowPreferences(
+        borderless: true,
+        fullScreen: true,
+        alwaysOnTop: true,
+      );
+      expect(WindowPreferences.fromJson(prefs.toJson()), prefs);
+      expect(
+        WindowPreferences.fromJson(prefs.toJson()).hashCode,
+        prefs.hashCode,
+      );
+      expect(prefs.copyWith(fullScreen: false).fullScreen, false);
+      expect(WindowPreferences.fromJson({}), WindowPreferences.defaults);
+      SharedPreferences.setMockInitialValues({});
+      final repo = SettingsRepositoryImpl();
+      final config = AudioEffectConfig.forPreset(AudioEffectPreset.acgBright);
+      await repo.saveAudioEffectConfig(config);
+      await repo.saveWindowPreferences(prefs);
+      expect(await repo.loadAudioEffectConfig(), config);
+      expect(await repo.loadWindowPreferences(), prefs);
+      final storage = await SharedPreferences.getInstance();
+      await storage.setString('audio.effects', '{broken');
+      await storage.setString('window.preferences', '[]');
+      expect(await repo.loadAudioEffectConfig(), AudioEffectConfig.defaults);
+      expect(await repo.loadWindowPreferences(), WindowPreferences.defaults);
+    },
+  );
+}

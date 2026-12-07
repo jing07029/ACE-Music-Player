@@ -42,6 +42,14 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   @override
   Future<void> stop() => _player.stop();
   @override
+  Future<void> setAudioFilter(String filterGraph) async {
+    if (_disposed) return;
+    if (_player.platform case final NativePlayer native) {
+      await native.setProperty('af', filterGraph);
+    }
+  }
+
+  @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;

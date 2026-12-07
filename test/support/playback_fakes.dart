@@ -1,3 +1,6 @@
+import 'package:ace_music_player/domain/models/audio_effect_config.dart';
+import 'package:ace_music_player/domain/models/window_preferences.dart';
+import 'package:ace_music_player/core/platform/platform_service.dart';
 import 'package:ace_music_player/domain/models/wallpaper_config.dart';
 import 'package:ace_music_player/services/wallpaper/wallpaper_service.dart';
 
@@ -43,6 +46,22 @@ class FakeLyricRepository implements LyricRepository {
 }
 
 class FakeSettingsRepository implements SettingsRepository {
+  AudioEffectConfig audioEffect = AudioEffectConfig.defaults;
+  WindowPreferences windowPreferences = WindowPreferences.defaults;
+  @override
+  Future<AudioEffectConfig> loadAudioEffectConfig() async => audioEffect;
+  @override
+  Future<void> saveAudioEffectConfig(AudioEffectConfig config) async {
+    audioEffect = config;
+  }
+
+  @override
+  Future<WindowPreferences> loadWindowPreferences() async => windowPreferences;
+  @override
+  Future<void> saveWindowPreferences(WindowPreferences preferences) async {
+    windowPreferences = preferences;
+  }
+
   List<String> lyricDirectories = [];
   @override
   Future<List<String>> loadLyricDirectories() async =>
@@ -70,6 +89,14 @@ class FakeSettingsRepository implements SettingsRepository {
 }
 
 class FakeAudioPlayerService implements AudioPlayerService {
+  String appliedFilterGraph = '';
+  final filterHistory = <String>[];
+  @override
+  Future<void> setAudioFilter(String filterGraph) async {
+    appliedFilterGraph = filterGraph;
+    filterHistory.add(filterGraph);
+  }
+
   final positions = StreamController<Duration>.broadcast(sync: true);
   final durations = StreamController<Duration>.broadcast(sync: true);
   final playing = StreamController<bool>.broadcast(sync: true);
@@ -164,5 +191,55 @@ class FakeWallpaperService implements WallpaperService {
   @override
   Future<void> deleteWallpaperFile(String filePath) async {
     deleted.add(filePath);
+  }
+}
+
+class FakeDesktopWindowController implements DesktopWindowController {
+  FakeDesktopWindowController({this.isDesktop = true});
+  @override
+  final bool isDesktop;
+  WindowPreferences preferences = WindowPreferences.defaults;
+  bool maximized = false;
+  final calls = <String>[];
+  @override
+  Future<void> applyPreferences(WindowPreferences value) async {
+    if (!isDesktop) return;
+    calls.add('apply');
+    preferences = value;
+  }
+
+  @override
+  Future<bool> isMaximized() async => maximized;
+  @override
+  Future<void> minimize() async {
+    if (isDesktop) calls.add('minimize');
+  }
+
+  @override
+  Future<void> toggleMaximize() async {
+    if (isDesktop) {
+      calls.add('maximize');
+      maximized = !maximized;
+    }
+  }
+
+  @override
+  Future<void> setBorderless(bool v) async {
+    if (isDesktop) preferences = preferences.copyWith(borderless: v);
+  }
+
+  @override
+  Future<void> setFullScreen(bool v) async {
+    if (isDesktop) preferences = preferences.copyWith(fullScreen: v);
+  }
+
+  @override
+  Future<void> setAlwaysOnTop(bool v) async {
+    if (isDesktop) preferences = preferences.copyWith(alwaysOnTop: v);
+  }
+
+  @override
+  Future<void> close() async {
+    if (isDesktop) calls.add('close');
   }
 }

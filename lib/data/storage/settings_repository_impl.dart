@@ -1,3 +1,6 @@
+import '../../domain/models/audio_effect_config.dart';
+import '../../domain/models/window_preferences.dart';
+
 import 'dart:convert';
 
 import '../../domain/models/wallpaper_config.dart';
@@ -47,6 +50,50 @@ class SettingsRepositoryImpl implements SettingsRepository {
       jsonEncode(config.toJson()),
     )) {
       throw StateError('壁纸设置保存失败');
+    }
+  }
+
+  @override
+  Future<AudioEffectConfig> loadAudioEffectConfig() async {
+    try {
+      final raw = (await _factory()).getString('audio.effects');
+      return raw == null
+          ? AudioEffectConfig.defaults
+          : AudioEffectConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return AudioEffectConfig.defaults;
+    }
+  }
+
+  @override
+  Future<void> saveAudioEffectConfig(AudioEffectConfig config) async {
+    if (!await (await _factory()).setString(
+      'audio.effects',
+      jsonEncode(config.toJson()),
+    )) {
+      throw StateError('设置保存失败');
+    }
+  }
+
+  @override
+  Future<WindowPreferences> loadWindowPreferences() async {
+    try {
+      final raw = (await _factory()).getString('window.preferences');
+      return raw == null
+          ? WindowPreferences.defaults
+          : WindowPreferences.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return WindowPreferences.defaults;
+    }
+  }
+
+  @override
+  Future<void> saveWindowPreferences(WindowPreferences preferences) async {
+    if (!await (await _factory()).setString(
+      'window.preferences',
+      jsonEncode(preferences.toJson()),
+    )) {
+      throw StateError('设置保存失败');
     }
   }
 

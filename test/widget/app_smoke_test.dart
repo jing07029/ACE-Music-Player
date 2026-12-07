@@ -140,7 +140,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('壁纸设置').last);
+      await tester.tap(find.text(size.width < 900 ? '壁纸' : '壁纸设置').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('currentCoverBlur')));
       await tester.pumpAndSettle();
@@ -231,7 +231,8 @@ void main() {
       expect(find.text('全部音乐'), findsWidgets);
       expect(find.text('文件夹'), findsOneWidget);
       expect(find.text('歌词'), findsOneWidget);
-      expect(find.text('壁纸设置'), findsOneWidget);
+      expect(find.text(size.width < 900 ? '壁纸' : '壁纸设置'), findsOneWidget);
+      expect(find.text(size.width < 900 ? '设置' : '音效与设置'), findsOneWidget);
       expect(find.text('选择音乐文件夹'), findsOneWidget);
       expect(find.text('暂无播放曲目'), findsOneWidget);
       expect(
