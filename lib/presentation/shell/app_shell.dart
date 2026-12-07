@@ -1,3 +1,6 @@
+import '../widgets/wallpaper_backdrop.dart';
+import '../pages/wallpaper_studio_page.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -25,14 +28,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF202D49), Color(0xFF171E30), Color(0xFF251F35)],
-        ),
-      ),
+    return WallpaperBackdrop(
       child: Scaffold(
         body: SafeArea(
           child: LayoutBuilder(
@@ -50,7 +46,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                             SizedBox(width: 210, child: _sidebar()),
                             const SizedBox(width: 24),
                           ],
-                          Expanded(child: _content()),
+                          Expanded(
+                            child: GlassPanel(
+                              blurSigma: 0,
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: _content(),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -58,17 +62,19 @@ class _AppShellState extends ConsumerState<AppShell> {
                     const PlaybackBar(),
                     if (!wide) ...[
                       const SizedBox(height: 8),
-                      NavigationBar(
-                        selectedIndex: _selectedIndex,
-                        onDestinationSelected: _select,
-                        backgroundColor: Colors.transparent,
-                        destinations: [
-                          for (var i = 0; i < _labels.length; i++)
-                            NavigationDestination(
-                              icon: Icon(_icons[i]),
-                              label: _labels[i],
-                            ),
-                        ],
+                      GlassPanel(
+                        child: NavigationBar(
+                          selectedIndex: _selectedIndex,
+                          onDestinationSelected: _select,
+                          backgroundColor: Colors.transparent,
+                          destinations: [
+                            for (var i = 0; i < _labels.length; i++)
+                              NavigationDestination(
+                                icon: Icon(_icons[i]),
+                                label: _labels[i],
+                              ),
+                          ],
+                        ),
                       ),
                     ],
                   ],
@@ -108,15 +114,30 @@ class _AppShellState extends ConsumerState<AppShell> {
             for (var i = 0; i < _labels.length; i++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: Icon(_icons[i]),
-                  title: Text(_labels[i]),
-                  selected: i == _selectedIndex,
-                  selectedTileColor: Colors.white.withValues(alpha: 0.08),
-                  shape: RoundedRectangleBorder(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
+                    boxShadow: i == _selectedIndex
+                        ? [
+                            BoxShadow(
+                              color: Theme.of(context).colorScheme.primary
+                                  .withValues(alpha: 0.10),
+                              blurRadius: 18,
+                            ),
+                          ]
+                        : null,
                   ),
-                  onTap: () => _select(i),
+                  child: ListTile(
+                    leading: Icon(_icons[i]),
+                    title: Text(_labels[i]),
+                    selected: i == _selectedIndex,
+                    selectedTileColor: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.18),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    onTap: () => _select(i),
+                  ),
                 ),
               ),
           ],
@@ -138,6 +159,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         const Text('ACE Music Player', style: TextStyle(color: Colors.white60)),
         if (library)
           Expanded(child: LibraryPage(folders: _selectedIndex == 1))
+        else if (_selectedIndex == 3)
+          const Expanded(child: WallpaperStudioPage())
         else
           Expanded(
             child: Center(

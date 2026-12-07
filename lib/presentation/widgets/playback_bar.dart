@@ -29,13 +29,23 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     final fallback = const Icon(Icons.album_outlined, size: 36);
     final info = Row(
       children: [
-        SizedBox(
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black38,
+                blurRadius: 12,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
           width: 40,
           height: 40,
           child: track?.coverCachePath == null
               ? fallback
               : ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(10),
                   child: Image.file(
                     File(track!.coverCachePath!),
                     fit: BoxFit.cover,
@@ -65,8 +75,18 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
           ),
         ),
         if (track != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
+          Container(
+            margin: const EdgeInsets.only(left: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary
+                  .withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.primary
+                    .withValues(alpha: 0.25),
+              ),
+            ),
             child: Text(
               track.format.toUpperCase(),
               style: const TextStyle(fontSize: 11),

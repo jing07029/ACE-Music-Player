@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import '../../domain/models/wallpaper_config.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/models/playback_mode.dart';
@@ -9,6 +13,28 @@ class SettingsRepositoryImpl implements SettingsRepository {
     Future<SharedPreferences> Function()? preferencesFactory,
   }) : _factory = preferencesFactory ?? SharedPreferences.getInstance;
   final Future<SharedPreferences> Function() _factory;
+  @override
+  Future<WallpaperConfig> loadWallpaperConfig() async {
+    try {
+      final raw = (await _factory()).getString('wallpaper.config');
+      return raw == null
+          ? WallpaperConfig.defaults
+          : WallpaperConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return WallpaperConfig.defaults;
+    }
+  }
+
+  @override
+  Future<void> saveWallpaperConfig(WallpaperConfig config) async {
+    if (!await (await _factory()).setString(
+      'wallpaper.config',
+      jsonEncode(config.toJson()),
+    )) {
+      throw StateError('壁纸设置保存失败');
+    }
+  }
+
   static const _key = 'playback.';
   @override
   Future<PlaybackPreferences> loadPlaybackPreferences() async {

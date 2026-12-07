@@ -1,31 +1,21 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/theme/app_theme.dart';
+import 'presentation/providers/wallpaper_provider.dart';
 import 'presentation/shell/app_shell.dart';
 
-class AceMusicPlayerApp extends StatelessWidget {
+class AceMusicPlayerApp extends ConsumerWidget {
   const AceMusicPlayerApp({super.key});
-
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ACE Music Player',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFA8C7FA),
-          brightness: Brightness.dark,
-        ),
-        scaffoldBackgroundColor: Colors.transparent,
-        fontFamilyFallback: const [
-          'Microsoft YaHei UI',
-          'PingFang SC',
-          'Noto Sans CJK SC',
-          'sans-serif',
-        ],
+  Widget build(BuildContext context, WidgetRef ref) => MaterialApp(
+    title: 'ACE Music Player',
+    debugShowCheckedModeBanner: false,
+    theme: buildAppTheme(
+      Color(
+        ref.watch(wallpaperProvider.select((s) => s.effectiveAccentColorValue)),
       ),
-      home: const AppShell(),
-    );
-  }
+    ),
+    home: const AppShell(),
+  );
 }

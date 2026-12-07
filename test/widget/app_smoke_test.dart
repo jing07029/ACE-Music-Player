@@ -1,3 +1,7 @@
+import 'package:ace_music_player/presentation/providers/wallpaper_provider.dart';
+import 'package:ace_music_player/presentation/pages/wallpaper_studio_page.dart';
+import 'package:ace_music_player/domain/models/wallpaper_config.dart';
+import 'package:ace_music_player/core/theme/app_theme.dart';
 import 'package:ace_music_player/presentation/providers/playback_provider.dart';
 
 import '../support/playback_fakes.dart';
@@ -56,6 +60,139 @@ class MemoryLibraryRepository implements LibraryRepository {
 }
 
 void main() {
+  testWidgets('400 tracks build lazily and scroll to the last item', (
+    tester,
+  ) async {
+    final audio = FakeAudioPlayerService();
+    addTearDown(audio.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),
+          settingsRepositoryProvider.overrideWithValue(
+            FakeSettingsRepository(),
+          ),
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          libraryRepositoryProvider.overrideWithValue(
+            MemoryLibraryRepository(
+              LibraryIndex(
+                tracks: List.generate(
+                  400,
+                  (i) => sampleTrack(
+                    id: '$i',
+                    title: 'Track $i',
+                  ).copyWith(coverCachePath: null),
+                ),
+              ),
+            ),
+          ),
+        ],
+        child: const AceMusicPlayerApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('track-399')), findsNothing);
+    expect(find.byType(ListTile).evaluate().length, lessThan(40));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('track-399')),
+      1500,
+      scrollable: find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ),
+      maxScrolls: 40,
+    );
+    expect(find.byKey(const ValueKey('track-399')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final size in [
+    const Size(1180, 740),
+    const Size(920, 620),
+    const Size(390, 844),
+  ]) {
+    testWidgets('wallpaper studio renders and adjusts at $size', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final settings = FakeSettingsRepository();
+      final audio = FakeAudioPlayerService();
+      addTearDown(audio.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),
+            settingsRepositoryProvider.overrideWithValue(settings),
+            audioPlayerServiceProvider.overrideWithValue(audio),
+            libraryRepositoryProvider.overrideWithValue(
+              MemoryLibraryRepository(LibraryIndex()),
+            ),
+          ],
+          child: const AceMusicPlayerApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('壁纸设置').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('currentCoverBlur')));
+      await tester.pumpAndSettle();
+      expect(settings.wallpaper.mode, WallpaperMode.currentCoverBlur);
+      final blur = find.byKey(const ValueKey('wallpaper-blur'));
+      await tester.ensureVisible(blur);
+      await tester.pumpAndSettle();
+      await tester.drag(blur, const Offset(40, 0));
+      await tester.pumpAndSettle();
+      expect(settings.wallpaper.blurSigma, isNot(14));
+      final scrim = find.byKey(const ValueKey('wallpaper-scrim'));
+      await tester.ensureVisible(scrim);
+      await tester.pumpAndSettle();
+      await tester.drag(scrim, const Offset(30, 0));
+      await tester.pumpAndSettle();
+      expect(settings.wallpaper.scrimOpacity, isNot(0.48));
+      final color = find.byKey(ValueKey('accent-${accentColorPresets[1]}'));
+      await tester.ensureVisible(color);
+      await tester.pumpAndSettle();
+      await tester.tap(color);
+      await tester.pumpAndSettle();
+      expect(settings.wallpaper.accentColorValue, accentColorPresets[1]);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets('custom wallpaper picker callback imports and switches mode', (
+    tester,
+  ) async {
+    final settings = FakeSettingsRepository();
+    final service = FakeWallpaperService();
+    final audio = FakeAudioPlayerService();
+    addTearDown(audio.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsRepositoryProvider.overrideWithValue(settings),
+          wallpaperServiceProvider.overrideWithValue(service),
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          libraryRepositoryProvider.overrideWithValue(
+            MemoryLibraryRepository(LibraryIndex()),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: WallpaperStudioPage(pickImage: () async => '/中文图片.png'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更换壁纸'));
+    await tester.pumpAndSettle();
+    expect(settings.wallpaper.mode, WallpaperMode.customImage);
+    expect(settings.wallpaper.imagePath, service.importedPath);
+    expect(find.text('壁纸已导入'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   for (final size in [
     const Size(1180, 740),
     const Size(920, 620),
@@ -69,6 +206,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),
             audioPlayerServiceProvider.overrideWith((ref) {
               final audio = FakeAudioPlayerService();
               ref.onDispose(audio.dispose);
@@ -132,6 +270,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),
             audioPlayerServiceProvider.overrideWith((ref) {
               final audio = FakeAudioPlayerService();
               ref.onDispose(audio.dispose);
@@ -197,6 +336,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),
             audioPlayerServiceProvider.overrideWith((ref) {
               final audio = FakeAudioPlayerService();
               ref.onDispose(audio.dispose);

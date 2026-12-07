@@ -1,3 +1,6 @@
+import 'package:ace_music_player/domain/models/wallpaper_config.dart';
+import 'package:ace_music_player/services/wallpaper/wallpaper_service.dart';
+
 import 'dart:async';
 
 import 'package:ace_music_player/services/audio/audio_player_service.dart';
@@ -5,6 +8,14 @@ import 'package:ace_music_player/domain/repositories/settings_repository.dart';
 import 'package:ace_music_player/domain/models/playback_preferences.dart';
 
 class FakeSettingsRepository implements SettingsRepository {
+  WallpaperConfig wallpaper = WallpaperConfig.defaults;
+  @override
+  Future<WallpaperConfig> loadWallpaperConfig() async => wallpaper;
+  @override
+  Future<void> saveWallpaperConfig(WallpaperConfig config) async {
+    wallpaper = config;
+  }
+
   PlaybackPreferences preferences = PlaybackPreferences();
   @override
   Future<PlaybackPreferences> loadPlaybackPreferences() async => preferences;
@@ -90,5 +101,24 @@ class FakeAudioPlayerService implements AudioPlayerService {
       volumes.close(),
       errors.close(),
     ]);
+  }
+}
+
+class FakeWallpaperService implements WallpaperService {
+  String importedPath = '/imported/wallpaper.png';
+  final colors = <String, int?>{};
+  final calls = <String>[];
+  final deleted = <String>[];
+  @override
+  Future<String> importWallpaper(String sourceFilePath) async => importedPath;
+  @override
+  Future<int?> extractDominantColor(String imagePath) async {
+    calls.add(imagePath);
+    return colors[imagePath];
+  }
+
+  @override
+  Future<void> deleteWallpaperFile(String filePath) async {
+    deleted.add(filePath);
   }
 }
