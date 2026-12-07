@@ -108,6 +108,18 @@ class FakeSettingsRepository implements SettingsRepository {
 }
 
 class FakeAudioPlayerService implements AudioPlayerService {
+  final headroomHistory = <double>[];
+  final exclusiveHistory = <bool>[];
+  @override
+  Future<void> setDspHeadroom(double value) async {
+    headroomHistory.add(value);
+  }
+
+  @override
+  Future<void> setExclusiveAudio(bool value) async {
+    exclusiveHistory.add(value);
+  }
+
   final replayGainHistory = <bool>[];
   @override
   Future<void> setReplayGain(bool enabled) async {

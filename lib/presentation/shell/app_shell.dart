@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../pages/library_page.dart';
+import '../pages/playlists_page.dart';
 import '../pages/lyrics_page.dart';
 import '../pages/pure_listening_page.dart';
 import '../pages/settings_page.dart';
@@ -26,11 +27,12 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  static const _labels = ['全部音乐', '文件夹', '歌词', '壁纸设置', '音效与设置'];
-  static const _compactLabels = ['音乐', '文件夹', '歌词', '壁纸', '设置'];
+  static const _labels = ['全部音乐', '文件夹', '歌单', '歌词', '壁纸设置', '音效与设置'];
+  static const _compactLabels = ['音乐', '文件夹', '歌单', '歌词', '壁纸', '设置'];
   static const _subHeaders = [
     'LOCAL ARCHIVE / 本地无损曲库',
     'DIRECTORIES / 文件夹分类',
+    'LOCAL PLAYLISTS / 本地歌单',
     'LYRICS WORKBENCH / 同步歌词',
     'WALLPAPER STUDIO / 背景与氛围',
     'AUDIO DSP & SYSTEM / 音效与窗口',
@@ -38,6 +40,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   static const _icons = [
     AceIconType.library,
     AceIconType.folder,
+    AceIconType.playlist,
     AceIconType.lyrics,
     AceIconType.wallpaper,
     AceIconType.dsp,
@@ -151,7 +154,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 if (!isFullScreen) ...[
                                   const SizedBox(height: 14),
                                   PlaybackBar(
-                                    onOpenLyrics: () => _select(2),
+                                    onOpenLyrics: () => _select(3),
                                     onOpenPureStage: _openPureStage,
                                   ),
                                 ],
@@ -399,10 +402,12 @@ class _AppShellState extends ConsumerState<AppShell> {
             key: ValueKey('lib-$_selectedIndex'),
             folders: _selectedIndex == 1,
           )
-        : _selectedIndex == 4
+        : _selectedIndex == 5
         ? const SettingsPage(key: ValueKey('settings'))
-        : _selectedIndex == 3
+        : _selectedIndex == 4
         ? const WallpaperStudioPage(key: ValueKey('wallpaper'))
+        : _selectedIndex == 2
+        ? const PlaylistsPage(key: ValueKey('playlists'))
         : LyricsPage(
             key: const ValueKey('lyrics'),
             onGoToLibrary: () => _select(0),

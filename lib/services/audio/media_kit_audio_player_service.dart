@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:media_kit/media_kit.dart';
 
@@ -7,12 +8,33 @@ import 'audio_player_service.dart';
 class MediaKitAudioPlayerService implements AudioPlayerService {
   final Player _player = Player();
   bool _disposed = false;
+  double _userVolume = 0.8;
+  double _dspHeadroomDb = 0;
+  double _effectiveMpvVolume() =>
+      _userVolume * 100 * math.pow(10.0, -_dspHeadroomDb / 60.0);
   late final Future<void> _ready = _initialize();
 
   Future<void> _initialize() async {
     if (_player.platform case final NativePlayer native) {
-      await native.setProperty('vid', 'no');
-      await native.setProperty('audio-display', 'no');
+      for (final entry in {
+        'vid': 'no',
+        'audio-display': 'no',
+        'cache': 'no',
+        'cache-on-disk': 'no',
+        'audio-swresample-o': 'filter_size=128,phase_shift=12,cutoff=0.97,kaiser_beta=12,linear_interp=1,dither_method=triangular_hp',
+        'audio-buffer': '0.5',
+        'audio-pitch-correction': 'no',
+        'gapless-audio': 'yes',
+        'audio-stream-silence': 'yes',
+        'volume-max': '100',
+      }.entries) {
+        try {
+          await native.setProperty(entry.key, entry.value);
+        } catch (_) {
+          /* Platform may not support this option. */
+        }
+      }
+      await _player.setVolume(_effectiveMpvVolume());
     }
   }
 
@@ -42,7 +64,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   Stream<bool> get completedStream => _player.stream.completed;
   @override
   Stream<double> get volumeStream =>
-      _player.stream.volume.map((v) => (v / 100).clamp(0.0, 1.0));
+      _player.stream.volume.map((_) => _userVolume);
   @override
   Stream<String> get errorStream =>
       _player.stream.error.where((error) => !isNonFatalVideoError(error));
@@ -64,8 +86,36 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   @override
   Future<void> seek(Duration position) => _player.seek(position);
   @override
-  Future<void> setVolume(double volume) =>
-      _player.setVolume((volume.isFinite ? volume.clamp(0.0, 1.0) : 0.8) * 100);
+  Future<void> setVolume(double volume) async {
+    _userVolume = volume.isFinite ? volume.clamp(0.0, 1.0) : 0.8;
+    await _ready;
+    if (!_disposed) await _player.setVolume(_effectiveMpvVolume());
+  }
+
+  @override
+  Future<void> setDspHeadroom(double headroomDb) async {
+    _dspHeadroomDb = headroomDb.isFinite ? headroomDb.clamp(0.0, 14.0) : 0;
+    await _ready;
+    if (!_disposed) await _player.setVolume(_effectiveMpvVolume());
+  }
+
+  @override
+  Future<void> setExclusiveAudio(bool enabled) async {
+    if (!Platform.isWindows || _disposed) return;
+    await _ready;
+    if (_player.platform case final NativePlayer native) {
+      try {
+        await native.setProperty('audio-exclusive', enabled ? 'yes' : 'no');
+      } catch (_) {
+        try {
+          await native.setProperty('audio-exclusive', 'no');
+        } catch (_) {
+          /* Device unavailable. */
+        }
+      }
+    }
+  }
+
   @override
   Future<void> stop() => _player.stop();
   @override
@@ -91,6 +141,8 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     if (_player.platform case final NativePlayer native) {
       try {
         await _ready;
+        await native.setProperty('replaygain-clip', 'no');
+        await native.setProperty('replaygain-preamp', '0');
         await native.setProperty('replaygain-fallback', '-3');
         await native.setProperty('replaygain', enabled ? 'track' : 'no');
       } catch (_) {

@@ -23,7 +23,7 @@ void main() {
       final toggle = find.byKey(const ValueKey('desktop-mini-on-close'));
       await tester.scrollUntilVisible(
         toggle,
-        400,
+        240,
         scrollable: find
             .descendant(
               of: find.byType(SettingsPage),
@@ -31,6 +31,8 @@ void main() {
             )
             .first,
       );
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(

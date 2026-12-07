@@ -35,7 +35,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(
         audio.appliedFilterGraph,
-        contains('format=format=floatp,lavfi=[equalizer='),
+        contains('format=format=doublep,lavfi=[equalizer='),
       );
       final notifier = container.read(audioEffectProvider.notifier);
       await notifier.applyPreset(AudioEffectPreset.concertHall);
@@ -49,7 +49,14 @@ void main() {
       expect(audio.appliedFilterGraph, contains('equalizer=f=14000'));
       expect(audio.replayGainHistory.last, true);
       expect(settings.audioEffect, state);
+      await notifier.setExclusiveAudioMode(true);
+      expect(audio.exclusiveHistory.last, true);
+      expect(settings.audioEffect.exclusiveAudioMode, true);
+      await notifier.applyPreset(AudioEffectPreset.bassBoost);
+      expect(audio.exclusiveHistory.last, true);
+      expect(audio.headroomHistory.last, closeTo(4.525, 0.001));
       await notifier.setEnabled(false);
+      expect(audio.headroomHistory.last, 0);
       expect(audio.appliedFilterGraph, '');
       expect(audio.replayGainHistory.last, false);
       await notifier.reset();

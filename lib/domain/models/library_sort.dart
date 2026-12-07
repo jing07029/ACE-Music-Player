@@ -20,6 +20,7 @@ class LibrarySortConfig {
     this.field = LibrarySortField.folderAndTitle,
     this.ascending = true,
   });
+  static const defaults = LibrarySortConfig();
   final LibrarySortField field;
   final bool ascending;
   LibrarySortConfig copyWith({LibrarySortField? field, bool? ascending}) =>

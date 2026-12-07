@@ -14,6 +14,8 @@ enum AceIconType {
   volumeHigh,
   volumeMuted,
   library,
+  playlist,
+  addToPlaylist,
   folder,
   lyrics,
   wallpaper,
@@ -637,6 +639,34 @@ class _AceIconPainter extends CustomPainter {
           stroke,
         );
 
+      case AceIconType.playlist:
+      case AceIconType.addToPlaylist:
+        for (final y in [0.24, 0.46, 0.68]) {
+          canvas.drawLine(
+            Offset(w * 0.16, h * y),
+            Offset(w * 0.62, h * y),
+            stroke,
+          );
+        }
+        if (type == AceIconType.addToPlaylist) {
+          canvas.drawLine(
+            Offset(w * 0.78, h * 0.50),
+            Offset(w * 0.78, h * 0.86),
+            stroke,
+          );
+          canvas.drawLine(
+            Offset(w * 0.62, h * 0.68),
+            Offset(w * 0.94, h * 0.68),
+            stroke,
+          );
+        } else {
+          canvas.drawCircle(Offset(w * 0.80, h * 0.68), s * 0.09, stroke);
+          canvas.drawLine(
+            Offset(w * 0.89, h * 0.68),
+            Offset(w * 0.89, h * 0.28),
+            stroke,
+          );
+        }
       case AceIconType.sort:
         canvas.drawLine(
           Offset(w * 0.18, h * 0.28),

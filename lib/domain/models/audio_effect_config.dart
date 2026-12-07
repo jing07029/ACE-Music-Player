@@ -23,6 +23,7 @@ double _bounded(double v, double min, double max, double fallback) =>
 class AudioEffectConfig {
   AudioEffectConfig({
     this.enabled = false,
+    this.exclusiveAudioMode = false,
     this.preset = AudioEffectPreset.pureDirect,
     double stereoWidth = 1,
     double spatialReverb = 0,
@@ -37,11 +38,14 @@ class AudioEffectConfig {
          ),
        );
   static final defaults = AudioEffectConfig();
-  final bool enabled, loudnessNormalization;
+  final bool enabled, loudnessNormalization, exclusiveAudioMode;
   final AudioEffectPreset preset;
   final double stereoWidth, spatialReverb;
   final List<double> eqGains;
-  factory AudioEffectConfig.forPreset(AudioEffectPreset preset) {
+  factory AudioEffectConfig.forPreset(
+    AudioEffectPreset preset, {
+    bool exclusiveAudioMode = false,
+  }) {
     final (width, reverb, normalize, gains) = switch (preset) {
       AudioEffectPreset.stereoStudio => (
         1.25,
@@ -82,6 +86,7 @@ class AudioEffectConfig {
       _ => (1.0, 0.0, false, [0.0, 0.0, 0.0, 0.0, 0.0]),
     };
     return AudioEffectConfig(
+      exclusiveAudioMode: exclusiveAudioMode,
       enabled: preset != AudioEffectPreset.pureDirect,
       preset: preset,
       stereoWidth: width,
@@ -92,6 +97,7 @@ class AudioEffectConfig {
   }
   AudioEffectConfig copyWith({
     bool? enabled,
+    bool? exclusiveAudioMode,
     AudioEffectPreset? preset,
     double? stereoWidth,
     double? spatialReverb,
@@ -99,6 +105,7 @@ class AudioEffectConfig {
     List<double>? eqGains,
   }) => AudioEffectConfig(
     enabled: enabled ?? this.enabled,
+    exclusiveAudioMode: exclusiveAudioMode ?? this.exclusiveAudioMode,
     preset:
         preset ??
         ((stereoWidth != null ||
@@ -114,6 +121,7 @@ class AudioEffectConfig {
   );
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
+    'exclusiveAudioMode': exclusiveAudioMode,
     'preset': preset.storageKey,
     'stereoWidth': stereoWidth,
     'spatialReverb': spatialReverb,
@@ -122,6 +130,7 @@ class AudioEffectConfig {
   };
   factory AudioEffectConfig.fromJson(Map<String, dynamic> json) =>
       AudioEffectConfig(
+        exclusiveAudioMode: json['exclusiveAudioMode'] == true,
         enabled: json['enabled'] is bool ? json['enabled'] : false,
         preset: AudioEffectPreset.fromStorageKey(
           json['preset'] is String ? json['preset'] : null,
@@ -143,6 +152,7 @@ class AudioEffectConfig {
   bool operator ==(Object other) =>
       other is AudioEffectConfig &&
       enabled == other.enabled &&
+      exclusiveAudioMode == other.exclusiveAudioMode &&
       preset == other.preset &&
       stereoWidth == other.stereoWidth &&
       spatialReverb == other.spatialReverb &&
@@ -151,6 +161,7 @@ class AudioEffectConfig {
   @override
   int get hashCode => Object.hash(
     enabled,
+    exclusiveAudioMode,
     preset,
     stereoWidth,
     spatialReverb,

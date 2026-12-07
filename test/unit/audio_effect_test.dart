@@ -8,6 +8,49 @@ import 'package:ace_music_player/core/utils/audio_filter_builder.dart';
 import 'package:ace_music_player/data/storage/settings_repository_impl.dart';
 
 void main() {
+  test(
+    'exclusive mode backward compatibility and exact effective gain headroom',
+    () {
+      expect(AudioEffectConfig.fromJson({}).exclusiveAudioMode, false);
+      final config = AudioEffectConfig.forPreset(
+        AudioEffectPreset.bassBoost,
+        exclusiveAudioMode: true,
+      );
+      expect(AudioEffectConfig.fromJson(config.toJson()), config);
+      expect(config.copyWith().exclusiveAudioMode, true);
+      expect(config.copyWith(exclusiveAudioMode: false), isNot(config));
+      expect(computeDspHeadroomDb(config), closeTo(4.525, 0.001));
+      expect(computeDspHeadroomDb(config.copyWith(enabled: false)), 0);
+      expect(
+        computeDspHeadroomDb(
+          AudioEffectConfig(enabled: true, eqGains: [-12, -1, 0, -2, -3]),
+        ),
+        0,
+      );
+      expect(
+        computeDspHeadroomDb(AudioEffectConfig(enabled: true, eqGains: [0.09])),
+        0,
+      );
+      expect(
+        computeDspHeadroomDb(
+          AudioEffectConfig.forPreset(AudioEffectPreset.acgBright),
+        ),
+        inExclusiveRange(1, 14),
+      );
+      expect(
+        computeDspHeadroomDb(
+          AudioEffectConfig(enabled: true, eqGains: [12, 12, 12, 12, 12]),
+        ),
+        14,
+      );
+      expect(
+        computeDspHeadroomDb(
+          AudioEffectConfig(enabled: true, stereoWidth: 2.5),
+        ),
+        closeTo(3.22, 0.001),
+      );
+    },
+  );
   test('defaults, clamps, immutable fixed bands and manual custom', () {
     final defaults = AudioEffectConfig.defaults;
     expect(defaults.enabled, false);
@@ -77,11 +120,11 @@ void main() {
     expect(graph(loud: true), '');
     expect(
       graph(eq: [2, 0, -1]),
-      'format=format=floatp,lavfi=[equalizer=f=60:t=q:w=1.41:g=2.0,equalizer=f=910:t=q:w=1.41:g=-1.0]',
+      'format=format=doublep,lavfi=[equalizer=f=60:t=q:w=1.41:g=2.0,equalizer=f=910:t=q:w=1.41:g=-1.0]',
     );
     expect(
       graph(width: 0),
-      startsWith('format=format=floatp:channels=mono,lavfi=[equalizer='),
+      startsWith('format=format=doublep:channels=mono,lavfi=[equalizer='),
     );
     for (final preset in AudioEffectPreset.values) {
       final result = buildMpvAudioFilterGraph(
@@ -92,7 +135,7 @@ void main() {
       expect(result, isNot(contains('dynaudnorm')));
       expect(result, isNot(contains('aresample')));
       if (result.isNotEmpty) {
-        expect(result, startsWith('format=format=floatp'));
+        expect(result, startsWith('format=format=doublep'));
         expect(result, contains('lavfi=[equalizer='));
       }
     }

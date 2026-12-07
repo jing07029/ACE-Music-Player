@@ -103,7 +103,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         audio.appliedFilterGraph,
-        contains('format=format=floatp,lavfi=[equalizer='),
+        contains('format=format=doublep,lavfi=[equalizer='),
       );
       final borderless = find.text('无边框模式');
       final scrollable = find.descendant(

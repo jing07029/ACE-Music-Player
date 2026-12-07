@@ -13,6 +13,8 @@ abstract interface class AudioPlayerService {
   Future<void> setVolume(double volume);
   Future<void> setAudioFilter(String filterGraph);
   Future<void> setReplayGain(bool enabled);
+  Future<void> setDspHeadroom(double headroomDb);
+  Future<void> setExclusiveAudio(bool enabled);
   Future<void> stop();
   Future<void> dispose();
 }

@@ -54,6 +54,8 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     _pendingFilter = _pendingFilter
         .then((_) async {
           if (ref.mounted) {
+            await audio.setDspHeadroom(computeDspHeadroomDb(config));
+            await audio.setExclusiveAudio(config.exclusiveAudioMode);
             await audio.setAudioFilter(buildMpvAudioFilterGraph(config));
             await audio.setReplayGain(
               config.enabled && config.loudnessNormalization,
@@ -74,10 +76,16 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
     await Future.wait([_apply(config), _pendingSave]);
   }
 
+  Future<void> setExclusiveAudioMode(bool value) =>
+      _update(state.config.copyWith(exclusiveAudioMode: value));
   Future<void> setEnabled(bool value) =>
       _update(state.config.copyWith(enabled: value));
-  Future<void> applyPreset(AudioEffectPreset preset) =>
-      _update(AudioEffectConfig.forPreset(preset));
+  Future<void> applyPreset(AudioEffectPreset preset) => _update(
+    AudioEffectConfig.forPreset(
+      preset,
+      exclusiveAudioMode: state.config.exclusiveAudioMode,
+    ),
+  );
   Future<void> setStereoWidth(double value) =>
       _update(state.config.copyWith(stereoWidth: value));
   Future<void> setSpatialReverb(double value) =>

@@ -256,6 +256,24 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       ),
     );
   });
+  Future<void> playQueue(
+    List<Track> tracks, {
+    int startIndex = 0,
+    PlaybackMode? mode,
+  }) {
+    if (tracks.isEmpty) return Future.value();
+    final snapshot = List<Track>.of(tracks);
+    return _run(() async {
+      final queue = mode == null ? state.queue : state.queue.setMode(mode);
+      await _open(
+        queue.setQueue(
+          snapshot,
+          startIndex: startIndex.clamp(0, snapshot.length - 1),
+        ),
+      );
+    });
+  }
+
   Future<void> togglePlayPause() => _run(() async {
     if (_opened) {
       await _audio.playOrPause();

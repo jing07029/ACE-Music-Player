@@ -88,11 +88,12 @@ flowchart TD
 3. **Layer 3（可读性暗角遮罩 Scrim）**：上下轻微渐变的暗色透明蒙层（`scrimOpacity` 可调），保证白色/浅灰文字与高亮歌词在亮色壁纸下依然清晰。
 4. **Layer 4（毛玻璃功能层）**：侧边栏、顶部搜索条、底部悬浮播放控制栏采用半透明玻璃卡片 + 1px 微弱高光描边（`Colors.white.withValues(alpha: 0.12)`）。
 
-### 4.4 播放引擎、声音润色（DSP）与状态管理
+### 4.4 播放引擎、声音润色（DSP）与歌单队列
 - `AudioPlayerService` 封装 `media_kit` 的 `Player`，对外暴露只读流（`positionStream`、`durationStream`、`playingStream`、`completedStream`、`volumeStream`、`errorStream`）。
-- **本地声音修饰润色（`AudioEffectConfig`）**：基于 `media_kit_libs_audio` 实机内置的 `format=format=floatp`、`lavfi=[equalizer=...]` 多段参量声场/EQ 雕塑与 `libmpv` 原生 `replaygain` 响度均衡实现，支持一键**原声直出（Bypass）**与 7 种风格预设，同时自动设置 `vid=no` / `audio-display=no` 防止内嵌封面触发视频解码异常，三端通用、零额外原生依赖。
-- 播放队列支持：**顺序播放、列表循环、单曲循环、随机播放（Fisher-Yates 洗牌，支持上一首回溯）**。
-- 记住上次播放曲目、音量、播放模式、曲库目录、音效配置、窗口模式与壁纸配置。
+- **无损高保真与防杂音管线**：关闭本地磁盘缓存（`cache=no`、`cache-on-disk=no`），启用 `128-tap` 高阶 Kaiser 重采样与高通三角抖动（`audio-swresample-o=filter_size=128,phase_shift=12,cutoff=0.97,kaiser_beta=12,linear_interp=1,dither_method=triangular_hp`）、`0.5s` 音频软缓冲、`audio-pitch-correction=no`、`gapless-audio=yes`、`audio-stream-silence=yes` 与 `volume-max=100`，并在 Windows 端支持可选 **WASAPI 独占直通输出（`audio-exclusive`）**。
+- **本地声音修饰润色（`AudioEffectConfig`）**：基于 `media_kit_libs_audio` 实机内置的 64 位双精度浮点 `format=format=doublep` + `lavfi=[equalizer=...]` 多段参量声场/EQ 雕塑、`computeDspHeadroomDb` 自动防削波动态余量衰减与 `libmpv` 原生 `replaygain`（`replaygain-clip=no`）实现，支持一键**原声直出（Bypass，零滤波零衰减）**与 7 种风格预设，同时设置 `vid=no` / `audio-display=no` 防止内嵌封面触发视频解码异常。
+- **本地歌单与播放队列**：通过 `Playlist` / `PlaylistRepository` 原子持久化本地自定义歌单，支持手动拖拽/上下移重排、6 维度字段升降序排序与一键固化顺序；播放队列支持**顺序播放、列表循环、单曲循环、随机播放（Fisher-Yates 洗牌，支持上一首回溯）**及整歌单顺序/随机直播。
+- 记住上次播放曲目、音量、播放模式、曲库目录、歌单列表、音效配置、窗口模式与壁纸配置。
 
 ### 4.5 纯净听歌舞台与动效设计（Folia × Rhine-Lab 本地美学）
 - **独立全画幅纯净听歌页**：点击底栏沉浸入口进入，完整隐藏侧边栏与厚重页头，释放用户壁纸完整视觉空间；支持 **极简壁纸（Zen）/ 流光歌词（Stream）/ 黑胶心象（Card）** 三种视觉风格，鼠标静止后自动柔滑隐藏 HUD 控件。

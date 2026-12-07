@@ -1,3 +1,5 @@
+import 'playlists_page.dart';
+
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -296,6 +298,23 @@ class LibraryPage extends ConsumerWidget {
                                 child: const Text('取消全选'),
                               ),
                               TextButton(
+                                key: const ValueKey('library-add-to-playlist'),
+                                onPressed:
+                                    busy || state.selectedTrackIds.isEmpty
+                                    ? null
+                                    : () => showAddToPlaylistDialog(
+                                        context,
+                                        ref,
+                                        state.index.tracks
+                                            .where(
+                                              (t) => state.selectedTrackIds
+                                                  .contains(t.id),
+                                            )
+                                            .map((t) => t.id),
+                                      ),
+                                child: const Text('加入歌单'),
+                              ),
+                              TextButton(
                                 onPressed:
                                     busy || state.selectedTrackIds.isEmpty
                                     ? null
@@ -518,6 +537,16 @@ class LibraryPage extends ConsumerWidget {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (!state.selectionMode)
+                          AceIconButton(
+                            icon: AceIconType.addToPlaylist,
+                            tooltip: '加入歌单',
+                            onPressed: busy
+                                ? null
+                                : () => showAddToPlaylistDialog(context, ref, [
+                                    track.id,
+                                  ]),
+                          ),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,

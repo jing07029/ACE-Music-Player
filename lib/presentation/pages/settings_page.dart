@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import '../../core/utils/audio_filter_builder.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -95,6 +99,41 @@ class SettingsPage extends ConsumerWidget {
     return ListView(
       children: [
         section('AUDIO DSP // 声音修饰润色', '声音修饰润色 · Audio DSP', [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            margin: const EdgeInsets.only(bottom: 4),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: accent.withValues(alpha: 0.24)),
+            ),
+            child: Text(
+              '128-tap 高精度重采样 · 自动防削波余量 -${computeDspHeadroomDb(config).toStringAsFixed(1)} dB${config.enabled ? '' : '（原声直出零滤波）'}',
+              style: TextStyle(
+                fontSize: 11,
+                fontFamily: 'monospace',
+                color: accent.withValues(alpha: 0.92),
+              ),
+            ),
+          ),
+          SwitchListTile(
+            key: const ValueKey('audio-exclusive-mode'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('WASAPI 独占直通输出（Bit-Perfect 无损）'),
+            subtitle: Text(
+              Platform.isWindows
+                  ? '仅 Windows 有线耳机/DAC 推荐开启：绕过系统混音器以原始采样率直出，开启期间其他软件将静音'
+                  : '仅 Windows 支持独占输出',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.52),
+              ),
+            ),
+            value: config.exclusiveAudioMode,
+            onChanged: Platform.isWindows
+                ? effects.setExclusiveAudioMode
+                : null,
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('启用声音润色'),
