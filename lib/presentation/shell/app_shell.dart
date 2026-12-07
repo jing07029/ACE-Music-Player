@@ -202,12 +202,16 @@ class _AppShellState extends ConsumerState<AppShell> {
           guarded(playback.next),
       const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () =>
           guarded(playback.previous),
-      const SingleActivator(LogicalKeyboardKey.arrowUp): () => guarded(
-        () => playback.setVolume(ref.read(playbackProvider).volume + 0.05),
-      ),
-      const SingleActivator(LogicalKeyboardKey.arrowDown): () => guarded(
-        () => playback.setVolume(ref.read(playbackProvider).volume - 0.05),
-      ),
+      const SingleActivator(LogicalKeyboardKey.arrowUp): () => guarded(() {
+        if (!ref.read(audioEffectProvider).isVolumeLocked) {
+          playback.adjustVolume(0.05);
+        }
+      }),
+      const SingleActivator(LogicalKeyboardKey.arrowDown): () => guarded(() {
+        if (!ref.read(audioEffectProvider).isVolumeLocked) {
+          playback.adjustVolume(-0.05);
+        }
+      }),
       const SingleActivator(LogicalKeyboardKey.keyM): () =>
           guarded(playback.toggleMute),
       const SingleActivator(LogicalKeyboardKey.f11): () =>

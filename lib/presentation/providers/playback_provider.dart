@@ -73,11 +73,22 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   bool _completionPending = false;
   String? _lastTrackId;
   double _lastNonZeroVolume = 0.8;
+  bool _hasVolumeInput = false;
+  bool _flushingVolume = false;
+  Completer<void>? _pendingVolume;
+  Timer? _volumeSaveTimer;
+  PlaybackPreferences? _unsavedVolume;
+  Future<void> _pendingSave = Future.value();
 
   @override
   PlaybackState build() {
     _audio = ref.read(audioPlayerServiceProvider);
     _settings = ref.read(settingsRepositoryProvider);
+    ref.onDispose(() {
+      _volumeSaveTimer?.cancel();
+      final preferences = _unsavedVolume;
+      if (preferences != null) unawaited(_persist(preferences));
+    });
     final library = ref.read(libraryProvider.notifier);
     Future<void> guard(Set<String> ids) async {
       if (ids.contains(state.currentTrack?.id)) await stopForFileDeletion();
@@ -105,7 +116,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     listen(_audio.durationStream, (v) => state = state.copyWith(duration: v));
     listen(_audio.playingStream, (v) => state = state.copyWith(isPlaying: v));
     listen(_audio.volumeStream, (v) {
-      if (!state.isMuted && v.isFinite) {
+      if (!_flushingVolume && !state.isMuted && v.isFinite) {
         state = state.copyWith(volume: v.clamp(0.0, 1.0));
       }
     });
@@ -167,13 +178,14 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         final prefs = await _settings.loadPlaybackPreferences();
         if (!ref.mounted) return;
         _lastTrackId = prefs.lastTrackId;
-        if (prefs.volume > 0) _lastNonZeroVolume = prefs.volume;
-        state = state.copyWith(
-          queue: state.queue.setMode(prefs.mode),
-          volume: prefs.volume,
-          isMuted: prefs.isMuted,
-        );
-        await _audio.setVolume(prefs.isMuted ? 0 : prefs.volume);
+        state = state.copyWith(queue: state.queue.setMode(prefs.mode));
+        if (!_hasVolumeInput) {
+          if (prefs.volume > 0) _lastNonZeroVolume = prefs.volume;
+          state = state.copyWith(volume: prefs.volume, isMuted: prefs.isMuted);
+          await _queueVolume();
+        } else if (_unsavedVolume != null) {
+          _scheduleVolumeSave();
+        }
         if (ref.mounted) _restore();
       } catch (error) {
         if (ref.mounted) _error(error);
@@ -214,14 +226,60 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     return _pending;
   }
 
-  Future<void> _save() => _settings.savePlaybackPreferences(
-    PlaybackPreferences(
-      lastTrackId: _lastTrackId,
-      volume: state.volume,
-      isMuted: state.isMuted,
-      mode: state.mode,
-    ),
+  PlaybackPreferences _preferences() => PlaybackPreferences(
+    lastTrackId: _lastTrackId,
+    volume: state.volume,
+    isMuted: state.isMuted,
+    mode: state.mode,
   );
+
+  Future<void> _persist(PlaybackPreferences preferences) {
+    _pendingSave = _pendingSave
+        .then((_) => _settings.savePlaybackPreferences(preferences))
+        .catchError((Object error) {
+          if (ref.mounted) _error(error);
+        });
+    return _pendingSave;
+  }
+
+  Future<void> _save() {
+    _volumeSaveTimer?.cancel();
+    _unsavedVolume = null;
+    return _persist(_preferences());
+  }
+
+  void _scheduleVolumeSave() {
+    _volumeSaveTimer?.cancel();
+    _unsavedVolume = _preferences();
+    _volumeSaveTimer = Timer(const Duration(milliseconds: 300), () {
+      unawaited(_save());
+    });
+  }
+
+  Future<void> _queueVolume() {
+    final pending = _pendingVolume ??= Completer<void>();
+    if (!_flushingVolume) unawaited(_flushVolume());
+    return pending.future;
+  }
+
+  Future<void> _flushVolume() async {
+    _flushingVolume = true;
+    while (_pendingVolume != null) {
+      final pending = _pendingVolume!;
+      _pendingVolume = null;
+      try {
+        if (ref.mounted) {
+          await _audio.setVolume(state.isMuted ? 0 : state.volume);
+        }
+      } catch (error) {
+        if (ref.mounted) _error(error);
+      } finally {
+        pending.complete();
+      }
+    }
+    _flushingVolume = false;
+  }
+
   Future<void> _open(PlaybackQueue queue) async {
     final track = queue.currentTrack;
     if (track == null) return;
@@ -325,20 +383,29 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     state = state.copyWith(queue: state.queue.setMode(state.mode.nextMode));
     await _save();
   });
-  Future<void> setVolume(double volume) => _run(() async {
+  Future<void> setVolume(double volume) {
     final value = volume.isFinite ? volume.clamp(0.0, 1.0) : state.volume;
+    _hasVolumeInput = true;
     if (value > 0) _lastNonZeroVolume = value;
     state = state.copyWith(volume: value, isMuted: false);
-    await _audio.setVolume(value);
-    await _save();
-  });
-  Future<void> toggleMute() => _run(() async {
+    _scheduleVolumeSave();
+    return _queueVolume();
+  }
+
+  Future<void> adjustVolume(double delta) {
+    if (!delta.isFinite || delta == 0 || (state.isMuted && delta < 0)) {
+      return Future.value();
+    }
+    return setVolume((state.isMuted ? 0 : state.volume) + delta);
+  }
+
+  Future<void> toggleMute() async {
+    _hasVolumeInput = true;
     final muted = !state.isMuted;
     final volume = !muted && state.volume == 0
         ? _lastNonZeroVolume
         : state.volume;
     state = state.copyWith(isMuted: muted, volume: volume);
-    await _audio.setVolume(muted ? 0 : volume);
-    await _save();
-  });
+    await Future.wait([_queueVolume(), _save()]);
+  }
 }

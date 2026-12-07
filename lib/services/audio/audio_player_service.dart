@@ -21,7 +21,13 @@ abstract interface class AudioPlayerService {
   Future<void> setDspHeadroom(double headroomDb);
   Future<void> setExclusiveAudio(
     bool enabled, {
-    bool allowSoftwareVolume = false,
+    bool allowSoftwareVolume = true,
+    double systemCompensationDb = 0.0,
+    bool systemMuted = false,
+  });
+  Future<void> setExclusiveSystemCompensation({
+    double compensationDb = 0.0,
+    bool muted = false,
   });
   Future<void> stop();
   Future<void> dispose();

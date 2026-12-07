@@ -1,3 +1,5 @@
+import '../platform/endpoint_volume_snapshot.dart';
+
 class OtherAudioSessionsSnapshot {
   const OtherAudioSessionsSnapshot({
     this.audiblePids = const {},
@@ -5,9 +7,11 @@ class OtherAudioSessionsSnapshot {
     this.activeAppNames = const [],
     this.allSessionPids = const {},
     this.smtcPlayingApps = const [],
+    this.endpointVolume = const EndpointVolumeSnapshot(),
   });
   final Set<int> audiblePids, activeUnmutedPids, allSessionPids;
   final List<String> activeAppNames, smtcPlayingApps;
+  final EndpointVolumeSnapshot endpointVolume;
 }
 
 class SmartExclusiveDecision {

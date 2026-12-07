@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show FontFeature, ImageFilter;
 
@@ -5,18 +6,37 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/utils/duration_formatter.dart';
+import '../providers/audio_effect_provider.dart';
 import '../providers/playback_provider.dart';
 import '../providers/window_provider.dart';
 import 'ace_icons.dart';
 import 'audio_spectrum_bars.dart';
 import 'precision_bar.dart';
+import 'volume_control.dart';
 
-class DesktopMiniWidget extends ConsumerWidget {
+class DesktopMiniWidget extends ConsumerStatefulWidget {
   const DesktopMiniWidget({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DesktopMiniWidget> createState() => _DesktopMiniWidgetState();
+}
+
+class _DesktopMiniWidgetState extends ConsumerState<DesktopMiniWidget> {
+  Timer? _volumeHintTimer;
+  bool _showVolumeHint = false;
+
+  @override
+  void dispose() {
+    _volumeHintTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(playbackProvider);
+    final locked = ref.watch(
+      audioEffectProvider.select((s) => s.isVolumeLocked),
+    );
     final playback = ref.read(playbackProvider.notifier);
     final windows = ref.read(windowProvider.notifier);
     final track = state.currentTrack;
@@ -33,7 +53,7 @@ class DesktopMiniWidget extends ConsumerWidget {
       ),
     );
 
-    return Material(
+    final panel = Material(
       color: const Color(0xFF0E131D),
       child: ClipRRect(
         borderRadius: radius,
@@ -268,9 +288,60 @@ class DesktopMiniWidget extends ConsumerWidget {
                           playback.seek(Duration(milliseconds: value.round())),
               ),
             ),
+            Positioned(
+              bottom: 4,
+              left: 12,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _showVolumeHint ? 1 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: ExcludeSemantics(
+                    excluding: !_showVolumeHint,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xF0192333),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white24),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        child: Text(
+                          locked
+                              ? '独占锁定 100%'
+                              : (state.isMuted || state.volume == 0
+                                    ? '静音'
+                                    : '音量 ${(state.volume * 100).round()}%'),
+                          style: TextStyle(
+                            color: locked
+                                ? const Color(0xFFFCD34D)
+                                : Colors.white,
+                            fontSize: 11,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
+    );
+    return VolumeWheelRegion(
+      onStep: (delta) {
+        if (!locked) unawaited(playback.adjustVolume(delta));
+        _volumeHintTimer?.cancel();
+        setState(() => _showVolumeHint = true);
+        _volumeHintTimer = Timer(const Duration(milliseconds: 1200), () {
+          if (mounted) setState(() => _showVolumeHint = false);
+        });
+      },
+      child: panel,
     );
   }
 }

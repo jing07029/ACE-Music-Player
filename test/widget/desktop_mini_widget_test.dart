@@ -6,6 +6,7 @@ import 'package:ace_music_player/presentation/providers/playback_provider.dart';
 import 'package:ace_music_player/presentation/providers/window_provider.dart';
 import 'package:ace_music_player/presentation/widgets/audio_spectrum_bars.dart';
 import 'package:ace_music_player/presentation/widgets/desktop_mini_widget.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -76,8 +77,27 @@ void main() {
       6,
     );
     expect(tester.takeException(), isNull);
+    void scrollMini(double dy) {
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: tester.getCenter(find.byType(DesktopMiniWidget)),
+          scrollDelta: Offset(0, dy),
+        ),
+      );
+    }
+
+    scrollMini(-100);
+    await tester.pumpAndSettle();
+    expect(audio.volume, closeTo(0.84, 0.001));
+    expect(find.text('音量 84%'), findsOneWidget);
     tester.view.physicalSize = const Size(300, 76);
     await tester.pumpAndSettle();
+    scrollMini(100);
+    await tester.pumpAndSettle();
+    expect(audio.volume, closeTo(0.8, 0.001));
+    expect(find.text('音量 80%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 160));
     expect(tester.takeException(), isNull);
     tester.view.physicalSize = const Size(380, 86);
     await tester.pumpAndSettle();

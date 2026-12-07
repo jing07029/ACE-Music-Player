@@ -73,10 +73,10 @@ void main() {
     });
     expect(config.eqGains, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
     expect(config.audioDeviceId, 'auto');
-    expect(config.exclusiveSoftwareVolume, false);
+    expect(config.exclusiveSoftwareVolume, true);
     final output = config.copyWith(
       audioDeviceId: 'wasapi/device',
-      exclusiveSoftwareVolume: true,
+      exclusiveSoftwareVolume: false,
     );
     expect(AudioEffectConfig.fromJson(output.toJson()), output);
     expect(output, isNot(config));
@@ -93,6 +93,22 @@ void main() {
       16000,
     ]);
     expect(AudioEffectPreset.values.length, 9);
+  });
+  test('legacy software volume migrates while schema 2 preserves lock', () {
+    expect(AudioEffectConfig.defaults.exclusiveSoftwareVolume, true);
+    expect(
+      AudioEffectConfig.fromJson({'exclusiveSoftwareVolume': false})
+          .exclusiveSoftwareVolume,
+      true,
+    );
+    final locked = AudioEffectConfig.defaults.copyWith(
+      exclusiveSoftwareVolume: false,
+    );
+    expect(locked.toJson()['exclusiveVolumeSchema'], 2);
+    expect(
+      AudioEffectConfig.fromJson(locked.toJson()).exclusiveSoftwareVolume,
+      false,
+    );
   });
   test('signal verdict requires confirmed WASAPI, matching rates and no processing', () {
     AudioSignalPath evaluate({
@@ -133,7 +149,11 @@ void main() {
     );
     expect(
       evaluate(volume: true).verdict,
-      isNot(AudioSignalVerdict.bitPerfect),
+      AudioSignalVerdict.exclusiveSoftwareVolume,
+    );
+    expect(
+      evaluate(volume: true, rate: 48000).verdict,
+      AudioSignalVerdict.exclusiveResampled,
     );
     expect(evaluate(sourceRate: null).verdict, AudioSignalVerdict.idle);
     expect(evaluate(rate: null).verdict, AudioSignalVerdict.idle);

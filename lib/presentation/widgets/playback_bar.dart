@@ -12,6 +12,7 @@ import 'ace_icons.dart';
 import 'audio_spectrum_bars.dart';
 import 'glass_panel.dart';
 import 'precision_bar.dart';
+import 'volume_control.dart';
 
 /// Rhine-Music-Database inspired architectural playback dock:
 /// full-width razor-thin precision progress track along the top edge,
@@ -41,6 +42,9 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
   Widget build(BuildContext context) {
     final state = ref.watch(playbackProvider);
     final notifier = ref.read(playbackProvider.notifier);
+    final volumeLocked = ref.watch(
+      audioEffectProvider.select((s) => s.isVolumeLocked),
+    );
     final dspEnabled = ref.watch(
       audioEffectProvider.select(
         (s) => s.config.enabled && !s.config.exclusiveAudioMode,
@@ -285,47 +289,36 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
       ],
     );
 
-    final volumeControl = SizedBox(
-      width: 148,
-      child: Row(
-        children: [
-          AceIconButton(
-            icon: state.isMuted || state.volume == 0
-                ? AceIconType.volumeMuted
-                : AceIconType.volumeHigh,
-            tooltip: state.isMuted ? '取消静音' : '静音',
-            size: 30,
-            iconSize: 15,
-            onPressed: notifier.toggleMute,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'OUTPUT / 输出',
-                  style: TextStyle(
-                    fontSize: 8.5,
-                    fontFamily: 'monospace',
-                    letterSpacing: 1.0,
-                    color: Colors.white.withValues(alpha: 0.38),
-                  ),
-                ),
-                PrecisionBar(
-                  key: const ValueKey('playback-volume'),
-                  value: state.isMuted ? 0 : state.volume,
-                  height: 14,
-                  trackHeight: 2,
-                  hoverTrackHeight: 3.5,
-                  showNeedle: false,
-                  onChanged: notifier.setVolume,
-                ),
-              ],
+    Widget volumeControl(double width) => SizedBox(
+      width: width,
+      child: VolumeWheelRegion(
+        onStep: (delta) {
+          if (!volumeLocked) notifier.adjustVolume(delta);
+        },
+        child: Row(
+          children: [
+            AceIconButton(
+              icon: state.isMuted || state.volume == 0
+                  ? AceIconType.volumeMuted
+                  : AceIconType.volumeHigh,
+              tooltip: state.isMuted ? '取消静音' : '静音',
+              size: 30,
+              iconSize: 15,
+              onPressed: notifier.toggleMute,
             ),
-          ),
-        ],
+            const SizedBox(width: 6),
+            Expanded(
+              child: VolumeSlider(
+                sliderKey: const ValueKey('playback-volume'),
+                volume: state.volume,
+                muted: state.isMuted,
+                locked: volumeLocked,
+                onChanged: notifier.setVolume,
+                showOutputLabel: true,
+              ),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -384,7 +377,7 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                             color: Colors.white.withValues(alpha: 0.10),
                           ),
                           const SizedBox(width: 12),
-                          volumeControl,
+                          volumeControl(148),
                         ],
                       )
                     else ...[
@@ -396,7 +389,13 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      transport,
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 10,
+                        runSpacing: 4,
+                        children: [transport, volumeControl(124)],
+                      ),
                     ],
                     if (state.errorMessage != null)
                       Padding(

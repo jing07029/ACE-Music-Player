@@ -31,7 +31,8 @@ enum AudioSignalVerdict {
   bitPerfect('Bit-Perfect 原生逐位无损'),
   exclusiveResampled('WASAPI 独占（设备采样率适配）'),
   sharedMixer('经过系统共享混音器（非独占无损）'),
-  dspProcessed('10 段均衡器调音处理中');
+  dspProcessed('10 段均衡器调音处理中'),
+  exclusiveSoftwareVolume('WASAPI 独占无损（软件音量调节中）');
 
   const AudioSignalVerdict(this.displayName);
   final String displayName;
@@ -94,13 +95,15 @@ class AudioSignalPath {
         output.sampleRate == source.sampleRate;
     final verdict = !ready
         ? AudioSignalVerdict.idle
-        : dspActive
+        : dspActive || (exclusive && replayGainActive)
         ? AudioSignalVerdict.dspProcessed
         : !exclusive
         ? AudioSignalVerdict.sharedMixer
         : perfect
         ? AudioSignalVerdict.bitPerfect
-        : AudioSignalVerdict.exclusiveResampled;
+        : source.sampleRate != output.sampleRate
+        ? AudioSignalVerdict.exclusiveResampled
+        : AudioSignalVerdict.exclusiveSoftwareVolume;
     final changes = [
       if (dspActive) 'EQ',
       if (replayGainActive) 'ReplayGain',
@@ -117,7 +120,8 @@ class AudioSignalPath {
       softwareVolumeActive: softwareVolumeActive,
       verdict: verdict,
       detail:
-          '${source.displayText} → $driver / $deviceName / ${output.displayText}${changes.isEmpty ? '' : ' · ${changes.join(' / ')}'}',
+          '${source.displayText} → $driver / $deviceName / ${output.displayText}${changes.isEmpty ? '' : ' · ${changes.join(' / ')}'}'
+          '${verdict == AudioSignalVerdict.exclusiveSoftwareVolume ? ' · 应用音量 100% 且无需系统衰减时可逐位直通' : ''}',
     );
   }
 }

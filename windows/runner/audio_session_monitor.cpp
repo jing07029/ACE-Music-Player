@@ -122,6 +122,46 @@ std::wstring Wide(const std::string& text) {
   if (n) MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), value.data(), n);
   return value;
 }
+
+ComPtr<IMMDevice> ResolveRenderDevice(IMMDeviceEnumerator* enumerator,
+                                      const std::string& device_id) {
+  ComPtr<IMMDevice> device;
+  const auto id = Wide(device_id.rfind("wasapi/", 0) == 0
+                           ? device_id.substr(7)
+                           : device_id);
+  if (!id.empty() && id != L"auto") {
+    if (FAILED(enumerator->GetDevice(id.c_str(), &device)) &&
+        id.front() == L'{' && id.find(L'.') == std::wstring::npos) {
+      const auto full_id = L"{0.0.0.00000000}." + id;
+      enumerator->GetDevice(full_id.c_str(), &device);
+    }
+  }
+  if (!device) enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+  return device;
+}
+
+EndpointVolumeInfo ReadEndpointVolume(IMMDevice* device) {
+  if (!device) return {};
+  ComPtr<IAudioEndpointVolume> volume;
+  if (FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL,
+                              nullptr, reinterpret_cast<void**>(
+                                           volume.GetAddressOf())))) {
+    return {};
+  }
+  DWORD hardware_support = 0;
+  BOOL muted = FALSE;
+  float scalar = 1.0f;
+  float level_db = 0.0f;
+  if (FAILED(volume->QueryHardwareSupport(&hardware_support)) ||
+      FAILED(volume->GetMute(&muted)) ||
+      FAILED(volume->GetMasterVolumeLevelScalar(&scalar)) ||
+      FAILED(volume->GetMasterVolumeLevel(&level_db))) {
+    return {};
+  }
+  return {true, (hardware_support & ENDPOINT_HARDWARE_SUPPORT_VOLUME) != 0,
+          muted != FALSE, scalar, level_db};
+}
+
 std::string ProcessName(DWORD pid) {
   HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
   if (!process) return {};
@@ -164,20 +204,23 @@ std::optional<std::vector<std::string>> ReadSmtcSnapshot(uint64_t generation,
   return std::nullopt;
 }
 
+EndpointVolumeInfo QueryEndpointVolume(const std::string& device_id) {
+  ComPtr<IMMDeviceEnumerator> devices;
+  if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                              CLSCTX_ALL, IID_PPV_ARGS(&devices)))) {
+    return {};
+  }
+  const auto device = ResolveRenderDevice(devices.Get(), device_id);
+  return ReadEndpointVolume(device.Get());
+}
+
 OtherAudioSessionsSnapshot QueryOtherActiveSessions(const std::string& device_id) {
   OtherAudioSessionsSnapshot snapshot;
   ComPtr<IMMDeviceEnumerator> devices;
   if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices)))) return snapshot;
-  ComPtr<IMMDevice> device;
-  if (device_id.rfind("wasapi/", 0) == 0 && device_id.size() > 7) {
-    const auto id = Wide(device_id.substr(7));
-    if (FAILED(devices->GetDevice(id.c_str(), &device)) &&
-        id.find(L'.') == std::wstring::npos) {
-      const auto full_id = L"{0.0.0.00000000}." + id;
-      devices->GetDevice(full_id.c_str(), &device);
-    }
-  }
-  if (!device && FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device))) return snapshot;
+  const auto device = ResolveRenderDevice(devices.Get(), device_id);
+  if (!device) return snapshot;
+  snapshot.endpoint_volume = ReadEndpointVolume(device.Get());
   ComPtr<IAudioSessionManager2> manager;
   if (FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(manager.GetAddressOf())))) return snapshot;
   ComPtr<IAudioSessionEnumerator> sessions;

@@ -41,6 +41,19 @@ void OffsetPlacementRect(RECT& rect, const MONITORINFO& monitor, int direction) 
 
 #include "flutter/generated_plugin_registrant.h"
 
+namespace {
+flutter::EncodableValue EncodeEndpointVolume(const EndpointVolumeInfo& volume) {
+  using flutter::EncodableValue;
+  return EncodableValue(flutter::EncodableMap{
+      {EncodableValue("available"), EncodableValue(volume.available)},
+      {EncodableValue("hasHardwareVolume"),
+       EncodableValue(volume.has_hardware_volume)},
+      {EncodableValue("muted"), EncodableValue(volume.muted)},
+      {EncodableValue("scalar"), EncodableValue(volume.scalar)},
+      {EncodableValue("levelDb"), EncodableValue(volume.level_db)}});
+}
+}
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -195,8 +208,12 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "ace_music_player/audio_sessions",
       &flutter::StandardMethodCodec::GetInstance());
   audio_sessions_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
-    if (call.method_name() != "queryOtherActiveSessions") { result->NotImplemented(); return; }
     const auto* id = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
+    if (call.method_name() == "queryEndpointVolume") {
+      result->Success(EncodeEndpointVolume(QueryEndpointVolume(id ? *id : "")));
+      return;
+    }
+    if (call.method_name() != "queryOtherActiveSessions") { result->NotImplemented(); return; }
     const auto hwnd = GetHandle();
     FinishAudioSessionsQuery(hwnd, true);
     smtc_generation_ = RequestSmtcSnapshot(hwnd, kSmtcReadyMessage);
@@ -239,7 +256,9 @@ void FlutterWindow::FinishAudioSessionsQuery(HWND hwnd, bool allow_cached) {
       {flutter::EncodableValue("activeUnmutedPids"), flutter::EncodableValue(active)},
       {flutter::EncodableValue("activeAppNames"), flutter::EncodableValue(names)},
       {flutter::EncodableValue("allSessionPids"), flutter::EncodableValue(all_pids)},
-      {flutter::EncodableValue("smtcPlayingApps"), flutter::EncodableValue(smtc_apps)}}));
+      {flutter::EncodableValue("smtcPlayingApps"), flutter::EncodableValue(smtc_apps)},
+      {flutter::EncodableValue("endpointVolume"),
+       EncodeEndpointVolume(snapshot.endpoint_volume)}}));
 }
 
 void FlutterWindow::OnDestroy() {

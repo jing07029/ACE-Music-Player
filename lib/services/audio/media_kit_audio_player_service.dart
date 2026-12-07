@@ -1,12 +1,10 @@
 import 'dart:async';
-
-import '../../domain/models/audio_signal_path.dart';
-
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:media_kit/media_kit.dart';
 
+import '../../core/utils/audio_volume_math.dart';
+import '../../domain/models/audio_signal_path.dart';
 import 'audio_player_service.dart';
 
 class MediaKitAudioPlayerService implements AudioPlayerService {
@@ -14,7 +12,10 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   bool _disposed = false;
   double _userVolume = 0.8;
   double _dspHeadroomDb = 0;
-  bool _exclusive = false, _allowSoftwareVolume = false, _replayGain = false;
+  double _systemCompensationDb = 0;
+  bool _systemMuted = false;
+  bool _exclusive = false, _allowSoftwareVolume = true, _replayGain = false;
+  Future<void> _outputChange = Future.value();
   String _filterGraph = '';
   final _signals = StreamController<AudioSignalPath>.broadcast();
   final _devices = StreamController<List<AudioOutputDevice>>.broadcast();
@@ -37,9 +38,36 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     yield* _devices.stream;
   }
 
-  double _effectiveMpvVolume() => _exclusive
-      ? (_allowSoftwareVolume ? _userVolume * 100 : 100)
-      : _userVolume * 100 * math.pow(10.0, -_dspHeadroomDb / 60.0);
+  double _effectiveMpvVolume() => computeEffectiveMpvVolume(
+    userVolume: _userVolume,
+    exclusive: _exclusive,
+    allowSoftwareVolume: _allowSoftwareVolume,
+    dspHeadroomDb: _dspHeadroomDb,
+    exclusiveSystemCompensationDb: _systemCompensationDb,
+    exclusiveSystemMuted: _systemMuted,
+  );
+
+  Future<void> _changeOutput(Future<void> Function() change) {
+    final result = _outputChange.then((_) async {
+      if (_disposed) return;
+      await _ready;
+      if (!_disposed) await change();
+    });
+    _outputChange = result.catchError((Object _) {});
+    return result;
+  }
+
+  double _sanitizeCompensation(double db) =>
+      db.isFinite ? db.clamp(0.0, 60.0) : 0;
+
+  Future<void> _writeVolume(double volume) {
+    if (_player.platform case final NativePlayer native) {
+      // Output changes have their own queue and can run during open or stop.
+      return native.setVolume(volume, synchronized: false);
+    }
+    return _player.setVolume(volume);
+  }
+
   void _scheduleRefresh() {
     if (_disposed) return;
     _refreshTimer?.cancel();
@@ -124,7 +152,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
           /* Platform may not support this option. */
         }
       }
-      await _player.setVolume(_effectiveMpvVolume());
+      await _writeVolume(_effectiveMpvVolume());
       void devices(List<AudioDevice> value) {
         if (_disposed) return;
         final mapped = <String, AudioOutputDevice>{
@@ -220,18 +248,16 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   @override
   Future<void> seek(Duration position) => _player.seek(position);
   @override
-  Future<void> setVolume(double volume) async {
+  Future<void> setVolume(double volume) => _changeOutput(() async {
     _userVolume = volume.isFinite ? volume.clamp(0.0, 1.0) : 0.8;
-    await _ready;
-    if (!_disposed) await _player.setVolume(_effectiveMpvVolume());
-  }
+    await _writeVolume(_effectiveMpvVolume());
+  });
 
   @override
-  Future<void> setDspHeadroom(double headroomDb) async {
+  Future<void> setDspHeadroom(double headroomDb) => _changeOutput(() async {
     _dspHeadroomDb = headroomDb.isFinite ? headroomDb.clamp(0.0, 14.0) : 0;
-    await _ready;
-    if (!_disposed) await _player.setVolume(_effectiveMpvVolume());
-  }
+    if (!_exclusive) await _writeVolume(_effectiveMpvVolume());
+  });
 
   @override
   Future<void> setAudioDevice(String deviceId) async {
@@ -252,37 +278,73 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   @override
   Future<void> setExclusiveAudio(
     bool enabled, {
-    bool allowSoftwareVolume = false,
-  }) async {
-    if (!Platform.isWindows || _disposed) return;
-    await _ready;
+    bool allowSoftwareVolume = true,
+    double systemCompensationDb = 0.0,
+    bool systemMuted = false,
+  }) => _changeOutput(() async {
+    if (!Platform.isWindows) return;
     if (_player.platform case final NativePlayer native) {
+      final prevVol = _effectiveMpvVolume();
+      final compensation = _sanitizeCompensation(systemCompensationDb);
+      final nextVol = computeEffectiveMpvVolume(
+        userVolume: _userVolume,
+        exclusive: enabled,
+        allowSoftwareVolume: allowSoftwareVolume,
+        dspHeadroomDb: _dspHeadroomDb,
+        exclusiveSystemCompensationDb: compensation,
+        exclusiveSystemMuted: systemMuted,
+      );
+      // mpv can reconfigure the output while changing audio options.
+      if (nextVol < prevVol) await _writeVolume(nextVol);
       if (enabled) {
         await native.setProperty('af', '');
         await native.setProperty('replaygain', 'no');
       }
-      try {
-        await native.setProperty('audio-exclusive', enabled ? 'yes' : 'no');
-        _exclusive = enabled;
-        _allowSoftwareVolume = allowSoftwareVolume;
-      } catch (_) {
-        _exclusive = false;
-        await native.setProperty('audio-exclusive', 'no');
-        rethrow;
+      if (enabled != _exclusive) {
+        final mode = enabled ? 'yes' : 'no';
+        await native.setProperty('audio-exclusive', mode);
+        if (await native.getProperty('audio-exclusive') != mode) {
+          throw StateError('无法切换 WASAPI 输出模式');
+        }
       }
-      await _player.setVolume(_effectiveMpvVolume());
       if (!enabled) {
         await native.setProperty('af', _filterGraph);
         await native.setProperty('replaygain', _replayGain ? 'track' : 'no');
       }
-      try {
-        await native.command(['ao-reload']);
-      } catch (_) {
-        /* Safe fallback if idle or unsupported. */
+      if (enabled && nextVol >= prevVol) await _writeVolume(nextVol);
+      // Filters and volume policy can change independently from the endpoint.
+      if (enabled != _exclusive) {
+        try {
+          await native.command(['ao-reload']);
+        } catch (_) {
+          /* Safe fallback if idle or unsupported. */
+        }
       }
+      _exclusive = enabled;
+      _allowSoftwareVolume = allowSoftwareVolume;
+      _systemCompensationDb = compensation;
+      _systemMuted = systemMuted;
+      if (!enabled && nextVol > prevVol) await _writeVolume(nextVol);
       _scheduleRefresh();
     }
-  }
+  });
+
+  @override
+  Future<void> setExclusiveSystemCompensation({
+    double compensationDb = 0.0,
+    bool muted = false,
+  }) => _changeOutput(() async {
+    if (!_exclusive || !_allowSoftwareVolume) return;
+    final compensation = _sanitizeCompensation(compensationDb);
+    if ((compensation - _systemCompensationDb).abs() <= 0.1 &&
+        muted == _systemMuted) {
+      return;
+    }
+    _systemCompensationDb = compensation;
+    _systemMuted = muted;
+    await _writeVolume(_effectiveMpvVolume());
+    _scheduleRefresh();
+  });
 
   @override
   Future<void> stop() => _player.stop();
@@ -293,7 +355,8 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     if (_player.platform case final NativePlayer native) {
       try {
         await _ready;
-        await native.setProperty('af', _exclusive ? '' : filterGraph);
+        if (_exclusive) return;
+        await native.setProperty('af', filterGraph);
         _scheduleRefresh();
       } catch (_) {
         try {
@@ -315,10 +378,8 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         await native.setProperty('replaygain-clip', 'no');
         await native.setProperty('replaygain-preamp', '0');
         await native.setProperty('replaygain-fallback', '-3');
-        await native.setProperty(
-          'replaygain',
-          enabled && !_exclusive ? 'track' : 'no',
-        );
+        if (_exclusive) return;
+        await native.setProperty('replaygain', enabled ? 'track' : 'no');
         _scheduleRefresh();
       } catch (_) {
         try {
@@ -336,6 +397,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     _disposed = true;
     _refreshTimer?.cancel();
     await _ready;
+    await _outputChange;
     for (final sub in _subscriptions) {
       await sub.cancel();
     }

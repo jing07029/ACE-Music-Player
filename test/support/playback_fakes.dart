@@ -102,10 +102,12 @@ class FakeSettingsRepository implements SettingsRepository {
   }
 
   PlaybackPreferences preferences = PlaybackPreferences();
+  final playbackSaves = <PlaybackPreferences>[];
   @override
   Future<PlaybackPreferences> loadPlaybackPreferences() async => preferences;
   @override
   Future<void> savePlaybackPreferences(PlaybackPreferences value) async {
+    playbackSaves.add(value);
     preferences = value;
   }
 }
@@ -121,6 +123,7 @@ class FakeAudioPlayerService implements AudioPlayerService {
   Stream<List<AudioOutputDevice>> get audioDevicesStream => devices.stream;
   final deviceHistory = <String>[];
   final softwareVolumeHistory = <bool>[];
+  final exclusiveCompensationHistory = <({double db, bool muted})>[];
   @override
   Future<void> setAudioDevice(String id) async {
     deviceHistory.add(id);
@@ -136,10 +139,27 @@ class FakeAudioPlayerService implements AudioPlayerService {
   @override
   Future<void> setExclusiveAudio(
     bool value, {
-    bool allowSoftwareVolume = false,
+    bool allowSoftwareVolume = true,
+    double systemCompensationDb = 0.0,
+    bool systemMuted = false,
   }) async {
     softwareVolumeHistory.add(allowSoftwareVolume);
     exclusiveHistory.add(value);
+    if (value) {
+      exclusiveCompensationHistory.add((
+        db: systemCompensationDb,
+        muted: systemMuted,
+      ));
+    }
+  }
+
+  final compensationUpdates = <({double db, bool muted})>[];
+  @override
+  Future<void> setExclusiveSystemCompensation({
+    double compensationDb = 0.0,
+    bool muted = false,
+  }) async {
+    compensationUpdates.add((db: compensationDb, muted: muted));
   }
 
   final replayGainHistory = <bool>[];
@@ -148,11 +168,11 @@ class FakeAudioPlayerService implements AudioPlayerService {
     replayGainHistory.add(enabled);
   }
 
-  String appliedFilterGraph = '';
+  String get appliedFilterGraph =>
+      exclusiveHistory.lastOrNull == true ? '' : filterHistory.lastOrNull ?? '';
   final filterHistory = <String>[];
   @override
   Future<void> setAudioFilter(String filterGraph) async {
-    appliedFilterGraph = filterGraph;
     filterHistory.add(filterGraph);
   }
 
@@ -168,6 +188,8 @@ class FakeAudioPlayerService implements AudioPlayerService {
   bool isPlaying = false;
   bool fail = false;
   int stops = 0;
+  final volumeHistory = <double>[];
+  Future<void>? volumeGate;
   @override
   Stream<Duration> get positionStream => positions.stream;
   @override
@@ -210,6 +232,8 @@ class FakeAudioPlayerService implements AudioPlayerService {
 
   @override
   Future<void> setVolume(double value) async {
+    volumeHistory.add(value);
+    await volumeGate;
     volume = value;
     volumes.add(value);
   }
@@ -361,6 +385,16 @@ class FakeDesktopWindowController implements DesktopWindowController {
 
 class FakeAudioSessionMonitor implements AudioSessionMonitor {
   OtherAudioSessionsSnapshot snapshot = const OtherAudioSessionsSnapshot();
+  EndpointVolumeSnapshot endpoint = const EndpointVolumeSnapshot();
+  final endpointQueries = <String?>[];
+  @override
+  Future<EndpointVolumeSnapshot> queryEndpointVolume({
+    String? audioDeviceId,
+  }) async {
+    endpointQueries.add(audioDeviceId);
+    return endpoint;
+  }
+
   int queries = 0;
   String? deviceId;
   @override

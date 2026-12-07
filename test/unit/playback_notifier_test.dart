@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'dart:async';
+
 import 'package:ace_music_player/domain/models/library_index.dart';
 import 'package:ace_music_player/domain/models/playback_mode.dart';
 import 'package:ace_music_player/domain/models/playback_preferences.dart';
@@ -97,6 +100,65 @@ void main() {
       await notifier.cycleMode();
       expect(settings.preferences.mode, mode);
     }
+  });
+  testWidgets('volume updates immediately, coalesces and saves once', (
+    tester,
+  ) async {
+    final notifier = container.read(playbackProvider.notifier);
+    await tester.pump();
+    audio.volumeHistory.clear();
+    final gate = Completer<void>();
+    audio.volumeGate = gate.future;
+
+    final first = notifier.setVolume(0.2);
+    final middle = notifier.setVolume(0.45);
+    final last = notifier.setVolume(0.7);
+    expect(container.read(playbackProvider).volume, 0.7);
+    expect(audio.volumeHistory, [0.2]);
+    expect(settings.playbackSaves, isEmpty);
+
+    gate.complete();
+    await Future.wait([first, middle, last]);
+    expect(audio.volumeHistory, [0.2, 0.7]);
+    expect(audio.volume, 0.7);
+    await tester.pump(const Duration(milliseconds: 299));
+    expect(settings.playbackSaves, isEmpty);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(settings.playbackSaves.single.volume, 0.7);
+  });
+  testWidgets('mute step starts at silence and clamps both bounds', (
+    tester,
+  ) async {
+    final notifier = container.read(playbackProvider.notifier);
+    await tester.pump();
+    await notifier.toggleMute();
+    await notifier.adjustVolume(-0.04);
+    expect(container.read(playbackProvider).isMuted, true);
+    await notifier.adjustVolume(0.04);
+    expect(container.read(playbackProvider).isMuted, false);
+    expect(audio.volume, 0.04);
+    await notifier.adjustVolume(2);
+    expect(audio.volume, 1);
+    await notifier.adjustVolume(-2);
+    expect(audio.volume, 0);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(settings.preferences.volume, 0);
+  });
+  testWidgets('disposal flushes a pending volume save', (tester) async {
+    final scope = ProviderContainer(
+      overrides: [
+        audioPlayerServiceProvider.overrideWithValue(audio),
+        settingsRepositoryProvider.overrideWithValue(settings),
+        libraryRepositoryProvider.overrideWithValue(library),
+      ],
+    );
+    final notifier = scope.read(playbackProvider.notifier);
+    await tester.pump();
+    await notifier.setVolume(0.62);
+    expect(settings.playbackSaves, isEmpty);
+    scope.dispose();
+    await tester.pump();
+    expect(settings.playbackSaves.single.volume, 0.62);
   });
   test(
     'completed events repeat single, stop sequence and wrap repeat all',

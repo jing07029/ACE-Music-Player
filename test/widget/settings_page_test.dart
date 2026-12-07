@@ -132,6 +132,14 @@ void main() {
         container.read(audioEffectProvider).config.exclusiveMode,
         AudioExclusiveMode.autoWhenSolo,
       );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('audio-exclusive-softvol')),
+            )
+            .value,
+        true,
+      );
       await tester.pump(const Duration(milliseconds: 900));
       await tester.pump(const Duration(milliseconds: 900));
       await tester.pump(const Duration(milliseconds: 900));

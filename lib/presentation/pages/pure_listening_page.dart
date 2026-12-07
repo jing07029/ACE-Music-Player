@@ -20,6 +20,7 @@ import '../widgets/glass_panel.dart';
 import '../widgets/precision_bar.dart';
 import '../widgets/rhine_disc_case.dart';
 import '../widgets/synced_lyrics_view.dart';
+import '../widgets/volume_control.dart';
 import '../widgets/wallpaper_backdrop.dart';
 
 class PureListeningPage extends ConsumerStatefulWidget {
@@ -129,10 +130,14 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
         ): () =>
             act(player.next),
         const SingleActivator(LogicalKeyboardKey.arrowUp): () => act(() {
-          player.setVolume(ref.read(playbackProvider).volume + 0.05);
+          if (!ref.read(audioEffectProvider).isVolumeLocked) {
+            player.adjustVolume(0.05);
+          }
         }),
         const SingleActivator(LogicalKeyboardKey.arrowDown): () => act(() {
-          player.setVolume(ref.read(playbackProvider).volume - 0.05);
+          if (!ref.read(audioEffectProvider).isVolumeLocked) {
+            player.adjustVolume(-0.05);
+          }
         }),
         const SingleActivator(LogicalKeyboardKey.keyM): () =>
             act(player.toggleMute),
@@ -708,6 +713,9 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
 
   Widget _controls(PlaybackState s) {
     final player = ref.read(playbackProvider.notifier);
+    final volumeLocked = ref.watch(
+      audioEffectProvider.select((state) => state.isVolumeLocked),
+    );
     final max = s.duration.inMilliseconds.clamp(0, 1 << 53).toDouble();
     final value = (_dragPosition ?? s.position.inMilliseconds.toDouble()).clamp(
       0.0,
@@ -772,8 +780,10 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
               ],
             ),
             const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
               children: [
                 AceIconButton(
                   icon: _modeIcon(s.mode),
@@ -785,7 +795,6 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                       s.mode == PlaybackMode.repeatOne,
                   onPressed: player.cycleMode,
                 ),
-                const SizedBox(width: 10),
                 AceIconButton(
                   icon: AceIconType.prevTrack,
                   tooltip: '上一首',
@@ -793,7 +802,6 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                   iconSize: 16,
                   onPressed: s.currentTrack == null ? null : player.previous,
                 ),
-                const SizedBox(width: 10),
                 AceIconButton(
                   icon: s.isPlaying ? AceIconType.pause : AceIconType.play,
                   tooltip: s.isPlaying ? '暂停' : '播放',
@@ -802,7 +810,6 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                   primaryFilled: true,
                   onPressed: player.togglePlayPause,
                 ),
-                const SizedBox(width: 10),
                 AceIconButton(
                   icon: AceIconType.nextTrack,
                   tooltip: '下一首',
@@ -810,15 +817,36 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                   iconSize: 16,
                   onPressed: s.currentTrack == null ? null : player.next,
                 ),
-                const SizedBox(width: 10),
-                AceIconButton(
-                  icon: s.isMuted
-                      ? AceIconType.volumeMuted
-                      : AceIconType.volumeHigh,
-                  tooltip: s.isMuted ? '取消静音' : '静音',
-                  size: 32,
-                  iconSize: 15,
-                  onPressed: player.toggleMute,
+                VolumeWheelRegion(
+                  onStep: (delta) {
+                    _wake();
+                    if (!volumeLocked) player.adjustVolume(delta);
+                  },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AceIconButton(
+                        icon: s.isMuted || s.volume == 0
+                            ? AceIconType.volumeMuted
+                            : AceIconType.volumeHigh,
+                        tooltip: s.isMuted ? '取消静音' : '静音',
+                        size: 32,
+                        iconSize: 15,
+                        onPressed: player.toggleMute,
+                      ),
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        width: 92,
+                        child: VolumeSlider(
+                          sliderKey: const ValueKey('stage-volume'),
+                          volume: s.volume,
+                          muted: s.isMuted,
+                          locked: volumeLocked,
+                          onChanged: player.setVolume,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

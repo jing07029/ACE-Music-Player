@@ -14,6 +14,7 @@ import 'package:ace_music_player/presentation/providers/window_provider.dart';
 import 'package:ace_music_player/presentation/widgets/audio_spectrum_bars.dart';
 import 'package:ace_music_player/presentation/widgets/wallpaper_backdrop.dart';
 import 'package:ace_music_player/presentation/widgets/synced_lyrics_view.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,6 +123,7 @@ void main() {
           audio.positions.add(const Duration(milliseconds: 4800));
           await tester.pumpAndSettle();
           expect(find.byType(AudioSpectrumBars), findsWidgets);
+          expect(find.byKey(const ValueKey('stage-volume')), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
           await tester.pumpAndSettle();
@@ -175,6 +177,16 @@ void main() {
       expect(windows.preferences.fullScreen, true);
       // Fullscreen retains transport and hides window chrome.
       expect(find.byKey(const ValueKey('stage-bottom-hud')), findsOneWidget);
+      final volumeSlider = find.byKey(const ValueKey('stage-volume'));
+      expect(volumeSlider, findsOneWidget);
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: tester.getCenter(volumeSlider),
+          scrollDelta: const Offset(0, -100),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(audio.volume, closeTo(0.04, 0.001));
       expect(find.byTooltip('上一首'), findsOneWidget);
       expect(find.byTooltip('下一首'), findsOneWidget);
       await tester.tap(find.byTooltip(audio.isPlaying ? '暂停' : '播放'));

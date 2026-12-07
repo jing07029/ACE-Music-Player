@@ -100,6 +100,7 @@ class SettingsPage extends ConsumerWidget {
     final verdictColor = switch (audio.signalPath.verdict) {
       AudioSignalVerdict.bitPerfect => const Color(0xFF4ADE80),
       AudioSignalVerdict.exclusiveResampled => const Color(0xFF60A5FA),
+      AudioSignalVerdict.exclusiveSoftwareVolume => const Color(0xFF38BDF8),
       AudioSignalVerdict.sharedMixer => const Color(0xFFFBBF24),
       AudioSignalVerdict.dspProcessed => accent,
       AudioSignalVerdict.idle => Colors.white60,
@@ -238,24 +239,26 @@ class SettingsPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 4),
-          if (audio.effectiveExclusiveActive) ...[
-            if (config.exclusiveMode == AudioExclusiveMode.always)
-              SwitchListTile(
-                key: const ValueKey('audio-exclusive-softvol'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('独占模式下允许软件音量调节'),
-                subtitle: Text(
-                  config.exclusiveSoftwareVolume
-                      ? '软件音量会改变音频采样值，无法逐位直通'
-                      : '硬件直通 100% 满音量，逐位零损耗',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.white.withValues(alpha: 0.52),
-                  ),
+          if (config.exclusiveMode != AudioExclusiveMode.off)
+            SwitchListTile(
+              key: const ValueKey('audio-exclusive-softvol'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('独占模式下允许软件音量调节（推荐）'),
+              subtitle: Text(
+                config.exclusiveSoftwareVolume
+                    ? '避免共享与独占切换时音量突变。应用音量条与滚轮随时可调，调至 100% 且无需系统衰减时可实现 Bit-Perfect 逐位无损。'
+                    : '独占时锁定 100% 满音量逐位直通。请先调低耳放或系统硬件音量。应用内音量滑条将锁定，静音仍可用。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: config.exclusiveSoftwareVolume
+                      ? Colors.white.withValues(alpha: 0.62)
+                      : const Color(0xFFFCD34D),
                 ),
-                value: config.exclusiveSoftwareVolume,
-                onChanged: effects.setExclusiveSoftwareVolume,
               ),
+              value: config.exclusiveSoftwareVolume,
+              onChanged: effects.setExclusiveSoftwareVolume,
+            ),
+          if (audio.effectiveExclusiveActive) ...[
             Container(
               margin: const EdgeInsets.symmetric(vertical: 8),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),

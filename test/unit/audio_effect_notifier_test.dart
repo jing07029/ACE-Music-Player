@@ -1,4 +1,5 @@
 import 'package:ace_music_player/core/utils/smart_exclusive_arbiter.dart';
+import 'package:ace_music_player/core/platform/audio_session_monitor.dart';
 import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 
 import 'dart:async';
@@ -22,7 +23,11 @@ void main() {
     'smart mode promotes, yields, restores DSP, pauses and stops polling',
     (tester) async {
       final audio = FakeAudioPlayerService();
-      final monitor = FakeAudioSessionMonitor();
+      final monitor = FakeAudioSessionMonitor()
+        ..endpoint = const EndpointVolumeSnapshot(
+          available: true,
+          levelDb: -18,
+        );
       final c = ProviderContainer(
         overrides: [
           audioPlayerServiceProvider.overrideWithValue(audio),
@@ -46,11 +51,23 @@ void main() {
       await tester.pump(const Duration(milliseconds: 900));
       expect(c.read(audioEffectProvider).effectiveExclusiveActive, true);
       expect(audio.appliedFilterGraph, isEmpty);
-      expect(audio.softwareVolumeHistory.last, false);
+      expect(audio.softwareVolumeHistory.last, true);
+      expect(audio.exclusiveCompensationHistory.last, (db: 18.0, muted: false));
+      expect(monitor.endpointQueries, ['wasapi/dac']);
       expect(monitor.deviceId, 'wasapi/dac');
       final transitions = audio.exclusiveHistory.length;
+      monitor.snapshot = const OtherAudioSessionsSnapshot(
+        endpointVolume: EndpointVolumeSnapshot(available: true, levelDb: -24),
+      );
       await tester.pump(const Duration(milliseconds: 900));
       expect(audio.exclusiveHistory.length, transitions);
+      expect(audio.compensationUpdates.last, (db: 24.0, muted: false));
+      await n.setExclusiveSoftwareVolume(false);
+      expect(audio.softwareVolumeHistory.last, false);
+      expect(c.read(audioEffectProvider).isVolumeLocked, true);
+      final updates = audio.compensationUpdates.length;
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(audio.compensationUpdates.length, updates);
       monitor.snapshot = const OtherAudioSessionsSnapshot(
         smtcPlayingApps: ['chrome.exe'],
       );
@@ -155,17 +172,18 @@ void main() {
       expect(audio.exclusiveHistory.last, true);
       expect(settings.audioEffect.exclusiveAudioMode, true);
       expect(audio.appliedFilterGraph, '');
-      expect(audio.replayGainHistory.last, false);
-      expect(audio.headroomHistory.last, 0);
+      expect(audio.softwareVolumeHistory.last, true);
+      await notifier.setExclusiveSoftwareVolume(false);
       expect(audio.softwareVolumeHistory.last, false);
+      expect(container.read(audioEffectProvider).isVolumeLocked, true);
       await notifier.setExclusiveSoftwareVolume(true);
       expect(audio.softwareVolumeHistory.last, true);
+      expect(container.read(audioEffectProvider).isVolumeLocked, false);
       await notifier.setAudioDevice('wasapi/test');
       expect(audio.deviceHistory.last, 'wasapi/test');
       expect(settings.audioEffect.audioDeviceId, 'wasapi/test');
       await notifier.applyPreset(AudioEffectPreset.bassBoost);
       expect(audio.exclusiveHistory.last, true);
-      expect(audio.headroomHistory.last, 0);
       expect(settings.audioEffect.audioDeviceId, 'wasapi/test');
       await notifier.setExclusiveAudioMode(false);
       expect(audio.appliedFilterGraph, isNotEmpty);

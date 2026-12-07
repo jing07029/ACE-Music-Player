@@ -1,13 +1,12 @@
-import '../../core/platform/audio_session_monitor.dart';
-import '../../core/utils/smart_exclusive_arbiter.dart';
-import '../../domain/models/audio_signal_path.dart';
-
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/audio_session_monitor.dart';
 import '../../core/utils/audio_filter_builder.dart';
+import '../../core/utils/smart_exclusive_arbiter.dart';
 import '../../domain/models/audio_effect_config.dart';
+import '../../domain/models/audio_signal_path.dart';
 import 'playback_provider.dart';
 
 final audioSessionMonitorProvider = Provider<AudioSessionMonitor>(
@@ -37,6 +36,8 @@ class AudioEffectState {
   final List<AudioOutputDevice> audioDevices;
   final AudioEffectConfig config;
   final String? errorMessage;
+  bool get isVolumeLocked =>
+      effectiveExclusiveActive && !config.exclusiveSoftwareVolume;
 }
 
 class AudioEffectNotifier extends Notifier<AudioEffectState> {
@@ -46,6 +47,7 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
   bool _querying = false;
   int _monitorGeneration = 0;
   bool? _appliedExclusive;
+  AudioExclusiveMode? _appliedExclusiveMode;
   String? _appliedDevice;
   bool? _appliedSoftwareVolume;
 
@@ -104,7 +106,30 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
         effectiveExclusiveActive: decision.shouldUseExclusive,
         smartExclusiveHint: decision.hint,
       );
-      if (changed) await _apply(state.config);
+      final config = state.config;
+      if (changed || _appliedExclusive != decision.shouldUseExclusive) {
+        await _apply(config);
+      } else if (decision.shouldUseExclusive &&
+          config.exclusiveSoftwareVolume &&
+          snapshot.endpointVolume.available) {
+        final endpoint = snapshot.endpointVolume;
+        final audio = ref.read(audioPlayerServiceProvider);
+        _pendingFilter = _pendingFilter
+            .then((_) async {
+              if (!ref.mounted ||
+                  generation != _monitorGeneration ||
+                  revision != _revision ||
+                  !state.effectiveExclusiveActive) {
+                return;
+              }
+              await audio.setExclusiveSystemCompensation(
+                compensationDb: endpoint.exclusiveCompensationDb,
+                muted: endpoint.exclusiveSystemMuted,
+              );
+            })
+            .catchError((Object error) => _error(error));
+        await _pendingFilter;
+      }
     } catch (error) {
       _arbiter.reset();
       _error(error);
@@ -188,45 +213,54 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
   Future<void> _apply(AudioEffectConfig config) {
     final audio = ref.read(audioPlayerServiceProvider);
     final exclusive = state.effectiveExclusiveActive;
+    bool current() =>
+        ref.mounted &&
+        identical(state.config, config) &&
+        state.effectiveExclusiveActive == exclusive;
+
     _pendingFilter = _pendingFilter
         .then((_) async {
-          if (ref.mounted) {
-            if (_appliedDevice != config.audioDeviceId) {
-              await audio.setAudioDevice(config.audioDeviceId);
-              _appliedDevice = config.audioDeviceId;
+          if (!current()) return;
+          final deviceChanged = _appliedDevice != config.audioDeviceId;
+          if (!exclusive || (_appliedExclusive == true && deviceChanged)) {
+            // Cache the shared-mode processing before releasing exclusive output.
+            await audio.setAudioFilter(
+              buildMpvAudioFilterGraph(config, exclusiveActive: false),
+            );
+            await audio.setDspHeadroom(
+              computeDspHeadroomDb(config, exclusiveActive: false),
+            );
+            await audio.setReplayGain(
+              config.enabled && config.loudnessNormalization,
+            );
+            if (_appliedExclusive != false) {
+              await audio.setExclusiveAudio(false);
+              _appliedExclusive = false;
             }
-            if (exclusive) {
-              await audio.setAudioFilter('');
-              await audio.setReplayGain(false);
-              await audio.setDspHeadroom(0);
-              final softwareVolume =
-                  config.exclusiveMode == AudioExclusiveMode.always &&
-                  config.exclusiveSoftwareVolume;
-              if (_appliedExclusive != true ||
-                  _appliedSoftwareVolume != softwareVolume) {
-                await audio.setExclusiveAudio(
-                  true,
-                  allowSoftwareVolume: softwareVolume,
-                );
-                _appliedExclusive = true;
-                _appliedSoftwareVolume = softwareVolume;
-              }
-            } else {
-              if (_appliedExclusive != false) {
-                await audio.setExclusiveAudio(false);
-                _appliedExclusive = false;
-                _appliedSoftwareVolume = false;
-              }
-              await audio.setAudioFilter(
-                buildMpvAudioFilterGraph(config, exclusiveActive: exclusive),
-              );
-              await audio.setDspHeadroom(
-                computeDspHeadroomDb(config, exclusiveActive: exclusive),
-              );
-              await audio.setReplayGain(
-                config.enabled && config.loudnessNormalization,
-              );
-            }
+          }
+          if (deviceChanged) {
+            await audio.setAudioDevice(config.audioDeviceId);
+            _appliedDevice = config.audioDeviceId;
+          }
+          final softwareVolume = config.exclusiveSoftwareVolume;
+          if (exclusive &&
+              (_appliedExclusive != true ||
+                  _appliedExclusiveMode != config.exclusiveMode ||
+                  _appliedSoftwareVolume != softwareVolume) &&
+              current()) {
+            final endpoint = await ref
+                .read(audioSessionMonitorProvider)
+                .queryEndpointVolume(audioDeviceId: config.audioDeviceId);
+            if (!current()) return;
+            await audio.setExclusiveAudio(
+              true,
+              allowSoftwareVolume: softwareVolume,
+              systemCompensationDb: endpoint.exclusiveCompensationDb,
+              systemMuted: endpoint.exclusiveSystemMuted,
+            );
+            _appliedExclusive = true;
+            _appliedExclusiveMode = config.exclusiveMode;
+            _appliedSoftwareVolume = softwareVolume;
           }
         })
         .catchError((Object error) => _error(error));

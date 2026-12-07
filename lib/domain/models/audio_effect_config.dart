@@ -59,7 +59,7 @@ class AudioEffectConfig {
     bool exclusiveAudioMode = false,
     AudioExclusiveMode? exclusiveMode,
     this.audioDeviceId = 'auto',
-    this.exclusiveSoftwareVolume = false,
+    this.exclusiveSoftwareVolume = true,
     this.preset = AudioEffectPreset.pureDirect,
     double stereoWidth = 1,
     double spatialReverb = 0,
@@ -147,6 +147,7 @@ class AudioEffectConfig {
   Map<String, dynamic> toJson() => {
     'audioDeviceId': audioDeviceId,
     'exclusiveSoftwareVolume': exclusiveSoftwareVolume,
+    'exclusiveVolumeSchema': 2,
     'enabled': enabled,
     'exclusiveAudioMode': exclusiveAudioMode,
     'exclusiveMode': exclusiveMode.name,
@@ -163,7 +164,11 @@ class AudioEffectConfig {
                 (json['audioDeviceId'] as String).trim().isNotEmpty
             ? json['audioDeviceId']
             : 'auto',
-        exclusiveSoftwareVolume: json['exclusiveSoftwareVolume'] == true,
+        exclusiveSoftwareVolume: switch (json['exclusiveVolumeSchema']) {
+          final num version when version >= 2 =>
+            json['exclusiveSoftwareVolume'] == true,
+          _ => true,
+        },
         exclusiveMode: json.containsKey('exclusiveMode')
             ? AudioExclusiveMode.values.firstWhere(
                 (m) => m.name == json['exclusiveMode'],
