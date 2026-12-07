@@ -224,6 +224,34 @@ class FakeDesktopWindowController implements DesktopWindowController {
   @override
   final bool isDesktop;
   WindowPreferences preferences = WindowPreferences.defaults;
+  final closeRequests = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get closeRequestedStream => closeRequests.stream;
+  @override
+  Future<void> setInterceptClose(bool enabled) async {
+    if (isDesktop) calls.add('intercept:$enabled');
+  }
+
+  @override
+  Future<void> enterDesktopMiniMode() async {
+    if (isDesktop) calls.add('enterMini');
+  }
+
+  @override
+  Future<void> exitDesktopMiniMode() async {
+    if (isDesktop) calls.add('exitMini');
+  }
+
+  @override
+  Future<void> startMiniDrag() async {
+    if (isDesktop) calls.add('dragMini');
+  }
+
+  @override
+  Future<void> forceClose() async {
+    if (isDesktop) calls.add('forceClose');
+  }
+
   bool maximized = false;
   final calls = <String>[];
   @override
@@ -255,7 +283,10 @@ class FakeDesktopWindowController implements DesktopWindowController {
 
   @override
   Future<void> setFullScreen(bool v) async {
-    if (isDesktop) preferences = preferences.copyWith(fullScreen: v);
+    if (isDesktop) {
+      calls.add('fullscreen:$v');
+      preferences = preferences.copyWith(fullScreen: v);
+    }
   }
 
   @override

@@ -189,7 +189,7 @@ class LibraryPage extends ConsumerWidget {
                   query: state.searchQuery,
                   onChanged: notifier.setSearchQuery,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -205,9 +205,36 @@ class LibraryPage extends ConsumerWidget {
                             child: Text(field.displayName),
                           ),
                       ],
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Text(state.sortConfig.field.displayName),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.04),
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const AceIcon(
+                              AceIconType.sort,
+                              size: 13,
+                              color: Colors.white70,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              state.sortConfig.field.displayName,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFFE8E6E1),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     TextButton(
@@ -228,14 +255,32 @@ class LibraryPage extends ConsumerWidget {
                   duration: const Duration(milliseconds: 200),
                   alignment: Alignment.topCenter,
                   child: state.selectionMode
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
+                      ? Container(
+                          margin: const EdgeInsets.only(top: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: accent.withValues(alpha: 0.28),
+                            ),
+                          ),
                           child: Wrap(
-                            spacing: 8,
+                            spacing: 6,
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Text('已选 ${state.selectedTrackIds.length} 首'),
+                              Text(
+                                '已选 ${state.selectedTrackIds.length} 首',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: accent,
+                                ),
+                              ),
                               TextButton(
                                 onPressed: busy
                                     ? null
@@ -258,6 +303,9 @@ class LibraryPage extends ConsumerWidget {
                                 child: const Text('从曲库移除'),
                               ),
                               TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFFF7A7A),
+                                ),
                                 onPressed:
                                     busy || state.selectedTrackIds.isEmpty
                                     ? null
@@ -375,128 +423,158 @@ class LibraryPage extends ConsumerWidget {
                 ),
               ),
             ),
-          SliverList.builder(
-            itemCount: tracks.length,
-            itemBuilder: (context, index) {
-              final track = tracks[index];
-              final isCurrent = currentTrackId == track.id;
-              final isSelected = isCurrent || state.selectedTrackId == track.id;
-              return _HairlineRow(
-                active: isCurrent,
-                accent: accent,
-                child: ListTile(
-                  key: ValueKey('track-${track.id}'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 2,
-                  ),
-                  selected: state.selectionMode
-                      ? state.selectedTrackIds.contains(track.id)
-                      : isSelected,
-                  selectedTileColor: accent.withValues(alpha: 0.10),
-                  leading: state.selectionMode
-                      ? Checkbox(
-                          value: state.selectedTrackIds.contains(track.id),
-                          onChanged: busy
-                              ? null
-                              : (_) => notifier.toggleTrackSelection(track.id),
-                        )
-                      : isCurrent
-                      ? Container(
-                          width: 40,
-                          height: 40,
-                          alignment: Alignment.center,
+          if (state.index.tracks.isNotEmpty && tracks.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 42),
+                child: Column(
+                  children: [
+                    const AceIcon(
+                      AceIconType.search,
+                      size: 28,
+                      color: Colors.white30,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '未找到匹配的本地曲目',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: Colors.white.withValues(alpha: 0.56),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            SliverList.builder(
+              itemCount: tracks.length,
+              itemBuilder: (context, index) {
+                final track = tracks[index];
+                final isCurrent = currentTrackId == track.id;
+                final isSelected =
+                    isCurrent || state.selectedTrackId == track.id;
+                return _HairlineRow(
+                  active: isCurrent,
+                  accent: accent,
+                  child: ListTile(
+                    key: ValueKey('track-${track.id}'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 2,
+                    ),
+                    selected: state.selectionMode
+                        ? state.selectedTrackIds.contains(track.id)
+                        : isSelected,
+                    selectedTileColor: accent.withValues(alpha: 0.10),
+                    leading: state.selectionMode
+                        ? Checkbox(
+                            value: state.selectedTrackIds.contains(track.id),
+                            onChanged: busy
+                                ? null
+                                : (_) =>
+                                      notifier.toggleTrackSelection(track.id),
+                          )
+                        : isCurrent
+                        ? Container(
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.40),
+                              ),
+                            ),
+                            child: AceIcon(
+                              isPlaying ? AceIconType.play : AceIconType.pause,
+                              size: 15,
+                              color: accent,
+                            ),
+                          )
+                        : _Cover(track: track),
+                    title: Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: isCurrent
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: isCurrent ? accent : const Color(0xFFF0EEE8),
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${track.artist} · ${track.album}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.white.withValues(alpha: 0.50),
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
                             border: Border.all(
-                              color: accent.withValues(alpha: 0.40),
+                              color: (isCurrent ? accent : Colors.white)
+                                  .withValues(alpha: isCurrent ? 0.50 : 0.16),
+                            ),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                          child: Text(
+                            track.format.toUpperCase(),
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontFamily: 'monospace',
+                              color: isCurrent
+                                  ? accent
+                                  : Colors.white.withValues(alpha: 0.65),
                             ),
                           ),
-                          child: AceIcon(
-                            isPlaying ? AceIconType.play : AceIconType.pause,
-                            size: 15,
-                            color: accent,
+                        ),
+                        const SizedBox(width: 14),
+                        SizedBox(
+                          width: 46,
+                          child: Text(
+                            formatDuration(track.durationMs),
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontFamily: 'monospace',
+                              color: Colors.white.withValues(alpha: 0.52),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
-                        )
-                      : _Cover(track: track),
-                  title: Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
-                      color: isCurrent ? accent : const Color(0xFFF0EEE8),
+                        ),
+                      ],
                     ),
+                    onTap: busy
+                        ? null
+                        : () {
+                            if (state.selectionMode) {
+                              notifier.toggleTrackSelection(track.id);
+                              return;
+                            }
+                            notifier.selectTrack(track.id);
+                            ref
+                                .read(playbackProvider.notifier)
+                                .playTrack(track, queue: tracks);
+                          },
                   ),
-                  subtitle: Text(
-                    '${track.artist} · ${track.album}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.white.withValues(alpha: 0.50),
-                    ),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: (isCurrent ? accent : Colors.white)
-                                .withValues(alpha: isCurrent ? 0.50 : 0.16),
-                          ),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                        child: Text(
-                          track.format.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontFamily: 'monospace',
-                            color: isCurrent
-                                ? accent
-                                : Colors.white.withValues(alpha: 0.65),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      SizedBox(
-                        width: 46,
-                        child: Text(
-                          formatDuration(track.durationMs),
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontFamily: 'monospace',
-                            color: Colors.white.withValues(alpha: 0.52),
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  onTap: busy
-                      ? null
-                      : () {
-                          if (state.selectionMode) {
-                            notifier.toggleTrackSelection(track.id);
-                            return;
-                          }
-                          notifier.selectTrack(track.id);
-                          ref
-                              .read(playbackProvider.notifier)
-                              .playTrack(track, queue: tracks);
-                        },
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
         ],
       ],
     );
@@ -586,25 +664,53 @@ class _LibrarySearchState extends State<_LibrarySearch> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
-    key: const ValueKey('library-search-input'),
-    controller: _controller,
-    onChanged: widget.onChanged,
-    decoration: InputDecoration(
-      hintText: '搜索歌名 / 歌手 / 专辑',
-      isDense: true,
-      filled: false,
-      border: const OutlineInputBorder(borderRadius: BorderRadius.zero),
-      suffixIcon: widget.query.isEmpty
-          ? null
-          : IconButton(
-              tooltip: '清除搜索',
-              icon: const AceIcon(AceIconType.close, size: 14),
-              onPressed: () {
-                _controller.clear();
-                widget.onChanged('');
-              },
-            ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return TextField(
+      key: const ValueKey('library-search-input'),
+      controller: _controller,
+      onChanged: widget.onChanged,
+      style: const TextStyle(fontSize: 13, color: Color(0xFFF0EEE8)),
+      decoration: InputDecoration(
+        hintText: '搜索歌名 / 歌手 / 专辑',
+        hintStyle: TextStyle(
+          fontSize: 12.5,
+          color: Colors.white.withValues(alpha: 0.40),
+        ),
+        isDense: true,
+        filled: true,
+        fillColor: const Color(0xFF0E131C).withValues(alpha: 0.55),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
+        prefixIcon: const Padding(
+          padding: EdgeInsets.only(left: 12, right: 8),
+          child: AceIcon(AceIconType.search, size: 15, color: Colors.white54),
+        ),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 34,
+          minHeight: 34,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(5),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.13)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(5),
+          borderSide: BorderSide(color: accent.withValues(alpha: 0.72)),
+        ),
+        suffixIcon: widget.query.isEmpty
+            ? null
+            : IconButton(
+                tooltip: '清除搜索',
+                icon: const AceIcon(AceIconType.close, size: 14),
+                onPressed: () {
+                  _controller.clear();
+                  widget.onChanged('');
+                },
+              ),
+      ),
+    );
+  }
 }

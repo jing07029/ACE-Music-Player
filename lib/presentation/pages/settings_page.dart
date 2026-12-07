@@ -186,6 +186,33 @@ class SettingsPage extends ConsumerWidget {
             ),
         ]),
         section('WINDOW // 窗口控制', '窗口与显示设置', [
+          SwitchListTile(
+            key: const ValueKey('desktop-mini-on-close'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('关闭主窗口时保留桌面悬浮窗'),
+            subtitle: Text(
+              '仅贴于桌面底层（不遮挡其他软件窗口），可在桌面切歌、还原或彻底退出',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.52),
+              ),
+            ),
+            value: window.preferences.minimizeToDesktopWidgetOnClose,
+            onChanged: desktop
+                ? windows.setMinimizeToDesktopWidgetOnClose
+                : null,
+          ),
+          if (desktop)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton(
+                  onPressed: windows.enterDesktopMiniMode,
+                  child: const Text('立即切换桌面悬浮窗'),
+                ),
+              ),
+            ),
           if (!desktop) const Text('窗口控制选项仅在桌面端生效'),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

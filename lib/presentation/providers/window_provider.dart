@@ -6,9 +6,13 @@ import '../../core/platform/platform_service.dart';
 import '../../domain/models/window_preferences.dart';
 import 'playback_provider.dart';
 
-final desktopWindowControllerProvider = Provider<DesktopWindowController>(
-  (ref) => NativeDesktopWindowController(),
-);
+final desktopWindowControllerProvider = Provider<DesktopWindowController>((
+  ref,
+) {
+  final controller = NativeDesktopWindowController();
+  ref.onDispose(controller.dispose);
+  return controller;
+});
 final windowProvider = NotifierProvider<WindowNotifier, WindowState>(
   WindowNotifier.new,
 );
@@ -17,10 +21,12 @@ class WindowState {
   const WindowState({
     this.preferences = WindowPreferences.defaults,
     this.isMaximized = false,
+    this.isDesktopMiniMode = false,
     this.errorMessage,
   });
   final WindowPreferences preferences;
   final bool isMaximized;
+  final bool isDesktopMiniMode;
   final String? errorMessage;
 }
 
@@ -31,6 +37,10 @@ class WindowNotifier extends Notifier<WindowState> {
   @override
   WindowState build() {
     _controller = ref.read(desktopWindowControllerProvider);
+    final subscription = _controller.closeRequestedStream.listen((_) {
+      unawaited(close());
+    });
+    ref.onDispose(() => unawaited(subscription.cancel()));
     final revision = _revision;
     _pending = Future.microtask(() async {
       try {
@@ -41,6 +51,9 @@ class WindowNotifier extends Notifier<WindowState> {
           return;
         }
         await _controller.applyPreferences(prefs);
+        await _controller.setInterceptClose(
+          prefs.minimizeToDesktopWidgetOnClose,
+        );
         final maximized = await _controller.isMaximized();
         if (ref.mounted && revision == _revision) {
           state = WindowState(preferences: prefs, isMaximized: maximized);
@@ -57,6 +70,7 @@ class WindowNotifier extends Notifier<WindowState> {
       state = WindowState(
         preferences: state.preferences,
         isMaximized: state.isMaximized,
+        isDesktopMiniMode: state.isDesktopMiniMode,
         errorMessage: '窗口操作失败：$error',
       );
     }
@@ -78,10 +92,15 @@ class WindowNotifier extends Notifier<WindowState> {
   Future<void> _update(WindowPreferences prefs) {
     if (!_controller.isDesktop) return Future.value();
     ++_revision;
-    state = WindowState(preferences: prefs, isMaximized: state.isMaximized);
+    state = WindowState(
+      preferences: prefs,
+      isMaximized: state.isMaximized,
+      isDesktopMiniMode: state.isDesktopMiniMode,
+    );
     final settings = ref.read(settingsRepositoryProvider);
     return _run(() async {
-      await _controller.applyPreferences(prefs);
+      if (!state.isDesktopMiniMode) await _controller.applyPreferences(prefs);
+      await _controller.setInterceptClose(prefs.minimizeToDesktopWidgetOnClose);
       await settings.saveWindowPreferences(prefs);
     });
   }
@@ -107,5 +126,57 @@ class WindowNotifier extends Notifier<WindowState> {
       );
     }
   });
-  Future<void> close() => _run(_controller.close);
+  Future<void> setMinimizeToDesktopWidgetOnClose(bool enabled) => _update(
+    state.preferences.copyWith(minimizeToDesktopWidgetOnClose: enabled),
+  );
+  Future<void> enterDesktopMiniMode() => _run(() async {
+    if (state.isDesktopMiniMode) return;
+    if (state.preferences.fullScreen) {
+      await _controller.setFullScreen(false);
+      final prefs = state.preferences.copyWith(fullScreen: false);
+      await ref.read(settingsRepositoryProvider).saveWindowPreferences(prefs);
+      if (!ref.mounted) return;
+      state = WindowState(preferences: prefs, isMaximized: state.isMaximized);
+    }
+    // Switch Flutter UI to DesktopMiniWidget before shrinking HWND to 350x88
+    // to prevent any single-frame layout overflow flash from AppShell.
+    if (ref.mounted) {
+      state = WindowState(
+        preferences: state.preferences,
+        isMaximized: state.isMaximized,
+        isDesktopMiniMode: true,
+      );
+    }
+    try {
+      await _controller.enterDesktopMiniMode();
+    } catch (_) {
+      if (ref.mounted) {
+        state = WindowState(
+          preferences: state.preferences,
+          isMaximized: state.isMaximized,
+        );
+      }
+      rethrow;
+    }
+  });
+  Future<void> exitDesktopMiniMode() => _run(() async {
+    if (!state.isDesktopMiniMode) return;
+    await _controller.exitDesktopMiniMode();
+    await _controller.setBorderless(state.preferences.borderless);
+    await _controller.setAlwaysOnTop(state.preferences.alwaysOnTop);
+    final maximized = await _controller.isMaximized();
+    if (ref.mounted) {
+      state = WindowState(
+        preferences: state.preferences,
+        isMaximized: maximized,
+      );
+    }
+  });
+  Future<void> startMiniDrag() => _run(_controller.startMiniDrag);
+  Future<void> forceClose() => _run(_controller.forceClose);
+  Future<void> close() =>
+      state.preferences.minimizeToDesktopWidgetOnClose &&
+          !state.isDesktopMiniMode
+      ? enterDesktopMiniMode()
+      : forceClose();
 }

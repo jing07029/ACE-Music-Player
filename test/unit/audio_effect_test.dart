@@ -110,6 +110,7 @@ void main() {
         borderless: true,
         fullScreen: true,
         alwaysOnTop: true,
+        minimizeToDesktopWidgetOnClose: true,
       );
       expect(WindowPreferences.fromJson(prefs.toJson()), prefs);
       expect(
@@ -117,6 +118,17 @@ void main() {
         prefs.hashCode,
       );
       expect(prefs.copyWith(fullScreen: false).fullScreen, false);
+      expect(WindowPreferences.defaults.minimizeToDesktopWidgetOnClose, false);
+      expect(
+        WindowPreferences.fromJson({'borderless': true})
+            .minimizeToDesktopWidgetOnClose,
+        false,
+      );
+      expect(
+        prefs.copyWith(minimizeToDesktopWidgetOnClose: false),
+        isNot(prefs),
+      );
+      expect(prefs.copyWith().hashCode, prefs.hashCode);
       expect(WindowPreferences.fromJson({}), WindowPreferences.defaults);
       SharedPreferences.setMockInitialValues({});
       final repo = SettingsRepositoryImpl();

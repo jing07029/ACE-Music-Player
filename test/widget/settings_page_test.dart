@@ -101,7 +101,10 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(const ValueKey('stereoStudio')));
       await tester.pumpAndSettle();
-      expect(audio.appliedFilterGraph, contains('format=format=floatp,lavfi=[equalizer='));
+      expect(
+        audio.appliedFilterGraph,
+        contains('format=format=floatp,lavfi=[equalizer='),
+      );
       final borderless = find.text('无边框模式');
       final scrollable = find.descendant(
         of: find.byType(SettingsPage),

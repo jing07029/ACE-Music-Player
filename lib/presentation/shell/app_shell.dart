@@ -13,6 +13,7 @@ import '../providers/pure_stage_provider.dart';
 import '../providers/window_provider.dart';
 import '../widgets/ace_icons.dart';
 import '../widgets/desktop_title_bar.dart';
+import '../widgets/desktop_mini_widget.dart';
 import '../widgets/glass_panel.dart';
 import '../widgets/playback_bar.dart';
 import '../widgets/wallpaper_backdrop.dart';
@@ -82,6 +83,18 @@ class _AppShellState extends ConsumerState<AppShell> {
       windowProvider.select((s) => s.preferences.fullScreen),
     );
     final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
+    ref.listen(windowProvider.select((s) => s.isDesktopMiniMode), (_, mini) {
+      if (mini) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && ref.read(windowProvider).isDesktopMiniMode) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          }
+        });
+      }
+    });
+    if (ref.watch(windowProvider.select((s) => s.isDesktopMiniMode))) {
+      return const DesktopMiniWidget();
+    }
 
     return CallbackShortcuts(
       bindings: desktop ? _shortcuts() : const {},

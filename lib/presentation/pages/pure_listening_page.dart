@@ -355,22 +355,15 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                   InkWell(
                                     onTap: () => Navigator.of(context).pop(),
                                     borderRadius: BorderRadius.circular(5),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
+                                    hoverColor: Colors.white.withValues(
+                                      alpha: 0.08,
+                                    ),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 10,
                                         vertical: 7,
                                       ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF0D1118)
-                                            .withValues(alpha: 0.42),
-                                        borderRadius: BorderRadius.circular(5),
-                                        border: Border.all(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.14,
-                                          ),
-                                        ),
-                                      ),
-                                      child: const Row(
+                                      child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           AceIcon(
@@ -383,7 +376,9 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                             '返回 (Esc)',
                                             style: TextStyle(
                                               fontSize: 12,
-                                              color: Color(0xFFF2EFE9),
+                                              fontWeight: FontWeight.w500,
+                                              color: Color(0xFFF6F4EE),
+                                              shadows: _shadows,
                                             ),
                                           ),
                                         ],
@@ -405,7 +400,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                             foregroundColor:
                                                 config.style == style
                                                 ? Colors.white
-                                                : Colors.white60,
+                                                : Colors.white70,
                                             backgroundColor: Colors.transparent,
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 9,
@@ -440,6 +435,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                                     config.style == style
                                                     ? FontWeight.w600
                                                     : FontWeight.w400,
+                                                shadows: _shadows,
                                               ),
                                             ),
                                           ),

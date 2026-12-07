@@ -15,6 +15,77 @@ class DelayedWindowSettings extends FakeSettingsRepository {
 }
 
 void main() {
+  for (final enabled in [true, false]) {
+    for (final native in [true, false]) {
+      test('close enabled=$enabled native=$native', () async {
+        final settings = FakeSettingsRepository()
+          ..windowPreferences = WindowPreferences(
+            minimizeToDesktopWidgetOnClose: enabled,
+          );
+        final controller = FakeDesktopWindowController();
+        final c = ProviderContainer(
+          overrides: [
+            settingsRepositoryProvider.overrideWithValue(settings),
+            desktopWindowControllerProvider.overrideWithValue(controller),
+          ],
+        );
+        addTearDown(c.dispose);
+        addTearDown(controller.closeRequests.close);
+        final n = c.read(windowProvider.notifier);
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.calls, contains('intercept:$enabled'));
+        if (native) {
+          controller.closeRequests.add(null);
+          await Future<void>.delayed(Duration.zero);
+        } else {
+          await n.close();
+        }
+        expect(c.read(windowProvider).isDesktopMiniMode, enabled);
+        expect(
+          controller.calls,
+          contains(enabled ? 'enterMini' : 'forceClose'),
+        );
+        if (enabled) expect(controller.calls, isNot(contains('forceClose')));
+      });
+    }
+  }
+  test(
+    'mini exits fullscreen first, restores preferences, drag and force exit',
+    () async {
+      final settings = FakeSettingsRepository();
+      final controller = FakeDesktopWindowController();
+      final c = ProviderContainer(
+        overrides: [
+          settingsRepositoryProvider.overrideWithValue(settings),
+          desktopWindowControllerProvider.overrideWithValue(controller),
+        ],
+      );
+      addTearDown(c.dispose);
+      addTearDown(controller.closeRequests.close);
+      final n = c.read(windowProvider.notifier);
+      await n.setMinimizeToDesktopWidgetOnClose(true);
+      expect(settings.windowPreferences.minimizeToDesktopWidgetOnClose, true);
+      await n.setBorderless(true);
+      await n.setAlwaysOnTop(true);
+      await n.setFullScreen(true);
+      await n.close();
+      expect(
+        controller.calls.indexOf('fullscreen:false'),
+        lessThan(controller.calls.indexOf('enterMini')),
+      );
+      expect(c.read(windowProvider).preferences.fullScreen, false);
+      await n.startMiniDrag();
+      await n.exitDesktopMiniMode();
+      expect(controller.preferences.borderless, true);
+      expect(controller.preferences.alwaysOnTop, true);
+      expect(c.read(windowProvider).isDesktopMiniMode, false);
+      await n.forceClose();
+      expect(
+        controller.calls,
+        containsAllInOrder(['enterMini', 'dragMini', 'exitMini', 'forceClose']),
+      );
+    },
+  );
   test('loads and applies all preferences; actions and persistence', () async {
     final settings = FakeSettingsRepository()
       ..windowPreferences = const WindowPreferences(
@@ -48,7 +119,10 @@ void main() {
     expect(c.read(windowProvider).isMaximized, true);
     await n.toggleMaximize();
     await n.close();
-    expect(controller.calls, containsAll(['minimize', 'maximize', 'close']));
+    expect(
+      controller.calls,
+      containsAll(['minimize', 'maximize', 'forceClose']),
+    );
     expect(c.read(windowProvider).isMaximized, false);
   });
   test('mobile commands safely do nothing', () async {

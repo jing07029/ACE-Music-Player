@@ -1,8 +1,10 @@
 import '../../domain/models/window_preferences.dart';
 
 import 'dart:io';
+import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
+
 import 'package:window_manager/window_manager.dart';
 
 abstract final class PlatformService {
@@ -29,6 +31,12 @@ abstract final class PlatformService {
 
 abstract interface class DesktopWindowController {
   bool get isDesktop;
+  Stream<void> get closeRequestedStream;
+  Future<void> setInterceptClose(bool enabled);
+  Future<void> enterDesktopMiniMode();
+  Future<void> exitDesktopMiniMode();
+  Future<void> startMiniDrag();
+  Future<void> forceClose();
   Future<void> applyPreferences(WindowPreferences preferences);
   Future<bool> isMaximized();
   Future<void> minimize();
@@ -40,6 +48,60 @@ abstract interface class DesktopWindowController {
 }
 
 class NativeDesktopWindowController implements DesktopWindowController {
+  NativeDesktopWindowController() {
+    if (Platform.isWindows) {
+      _miniChannel.setMethodCallHandler((call) async {
+        if (call.method == 'onCloseRequested') _closeRequests.add(null);
+      });
+    }
+  }
+  static const _miniChannel = MethodChannel('ace_music_player/desktop_mini');
+  final _closeRequests = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get closeRequestedStream => _closeRequests.stream;
+  Future<void> _invokeMini(String method, [Object? arguments]) async {
+    if (!Platform.isWindows) return;
+    try {
+      await _miniChannel.invokeMethod<void>(method, arguments);
+    } on MissingPluginException {
+      // The native runner is absent in Flutter unit/widget tests.
+    }
+  }
+
+  void dispose() {
+    if (Platform.isWindows) _miniChannel.setMethodCallHandler(null);
+    unawaited(_closeRequests.close());
+  }
+
+  @override
+  Future<void> setInterceptClose(bool enabled) =>
+      _invokeMini('setInterceptClose', enabled);
+  @override
+  Future<void> enterDesktopMiniMode() async {
+    if (!Platform.isWindows) return;
+    _window.isAlwaysOnTop = false;
+    _window.minimumSize = const Size(260, 72).toNative();
+    await _invokeMini('enterDesktopMiniMode');
+  }
+
+  @override
+  Future<void> exitDesktopMiniMode() async {
+    if (!Platform.isWindows) return;
+    await _invokeMini('exitDesktopMiniMode');
+    _window.minimumSize = const Size(920, 620).toNative();
+  }
+
+  @override
+  Future<void> startMiniDrag() => _invokeMini('startDrag');
+  @override
+  Future<void> forceClose() async {
+    if (Platform.isWindows) {
+      await _invokeMini('forceClose');
+    } else {
+      await close();
+    }
+  }
+
   bool _borderless = false;
   @override
   bool get isDesktop => PlatformService.isDesktop;

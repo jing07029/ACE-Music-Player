@@ -33,6 +33,8 @@ enum AceIconType {
   rescan,
   addFolder,
   disc,
+  search,
+  sort,
 }
 
 /// Crisp, architectural hairline geometric vector icon set inspired by
@@ -625,6 +627,31 @@ class _AceIconPainter extends CustomPainter {
           math.pi * 0.45,
           false,
           stroke..color = color.withValues(alpha: 0.45),
+        );
+
+      case AceIconType.search:
+        canvas.drawCircle(Offset(w * 0.44, h * 0.44), s * 0.27, stroke);
+        canvas.drawLine(
+          Offset(w * 0.64, h * 0.64),
+          Offset(w * 0.84, h * 0.84),
+          stroke,
+        );
+
+      case AceIconType.sort:
+        canvas.drawLine(
+          Offset(w * 0.18, h * 0.28),
+          Offset(w * 0.82, h * 0.28),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(w * 0.18, h * 0.50),
+          Offset(w * 0.64, h * 0.50),
+          stroke,
+        );
+        canvas.drawLine(
+          Offset(w * 0.18, h * 0.72),
+          Offset(w * 0.46, h * 0.72),
+          stroke,
         );
     }
   }
