@@ -1,3 +1,4 @@
+import 'package:ace_music_player/domain/models/pure_stage_config.dart';
 import 'package:ace_music_player/domain/models/audio_effect_config.dart';
 import 'package:ace_music_player/domain/models/window_preferences.dart';
 import 'package:ace_music_player/core/platform/platform_service.dart';
@@ -46,6 +47,14 @@ class FakeLyricRepository implements LyricRepository {
 }
 
 class FakeSettingsRepository implements SettingsRepository {
+  PureStageConfig pureStage = PureStageConfig.defaults;
+  @override
+  Future<PureStageConfig> loadPureStageConfig() async => pureStage;
+  @override
+  Future<void> savePureStageConfig(PureStageConfig config) async {
+    pureStage = config;
+  }
+
   AudioEffectConfig audioEffect = AudioEffectConfig.defaults;
   WindowPreferences windowPreferences = WindowPreferences.defaults;
   @override

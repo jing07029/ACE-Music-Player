@@ -9,7 +9,13 @@ import '../providers/wallpaper_provider.dart';
 import '../providers/playback_provider.dart';
 
 class WallpaperBackdrop extends ConsumerWidget {
-  const WallpaperBackdrop({super.key, required this.child});
+  const WallpaperBackdrop({
+    super.key,
+    required this.child,
+    this.pureStageMode = false,
+    this.crispWallpaper = false,
+  });
+  final bool pureStageMode, crispWallpaper;
   final Widget child;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -54,11 +60,17 @@ class WallpaperBackdrop extends ConsumerWidget {
               errorBuilder: (_, error, stack) => gradient(),
             ),
     );
-    if (config.blurSigma > 0.1) {
+    final crisp =
+        pureStageMode &&
+        crispWallpaper &&
+        config.mode == WallpaperMode.customImage;
+    final blur = crisp ? 0.0 : config.blurSigma;
+    final scrim = config.scrimOpacity * (pureStageMode ? 0.65 : 1);
+    if (blur > 0.1) {
       base = ImageFiltered(
         imageFilter: ImageFilter.blur(
-          sigmaX: config.blurSigma,
-          sigmaY: config.blurSigma,
+          sigmaX: blur,
+          sigmaY: blur,
           tileMode: TileMode.clamp,
         ),
         child: base,
@@ -76,11 +88,19 @@ class WallpaperBackdrop extends ConsumerWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: config.scrimOpacity),
-                  Colors.black.withValues(alpha: config.scrimOpacity * 0.85),
-                  Colors.black.withValues(alpha: config.scrimOpacity),
-                ],
+                stops: crisp ? const [0, 0.25, 0.65, 1] : null,
+                colors: crisp
+                    ? [
+                        Colors.black.withValues(alpha: 0.24),
+                        Colors.transparent,
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.42),
+                      ]
+                    : [
+                        Colors.black.withValues(alpha: scrim),
+                        Colors.black.withValues(alpha: scrim * 0.85),
+                        Colors.black.withValues(alpha: scrim),
+                      ],
               ),
             ),
           ),

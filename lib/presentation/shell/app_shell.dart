@@ -1,3 +1,5 @@
+import '../pages/pure_listening_page.dart';
+
 import 'package:flutter/services.dart';
 
 import '../providers/audio_effect_provider.dart';
@@ -90,7 +92,30 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           blurSigma: 0,
                                           child: Padding(
                                             padding: const EdgeInsets.all(16),
-                                            child: _content(),
+                                            child: AnimatedSwitcher(
+                                              duration: const Duration(
+                                                milliseconds: 220,
+                                              ),
+                                              transitionBuilder:
+                                                  (child, animation) =>
+                                                      FadeTransition(
+                                                        opacity: animation,
+                                                        child: SlideTransition(
+                                                          position: Tween(
+                                                            begin: const Offset(
+                                                              0,
+                                                              0.015,
+                                                            ),
+                                                            end: Offset.zero,
+                                                          ).animate(animation),
+                                                          child: child,
+                                                        ),
+                                                      ),
+                                              child: KeyedSubtree(
+                                                key: ValueKey(_selectedIndex),
+                                                child: _content(),
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -98,7 +123,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                                   ),
                                 ),
                                 const SizedBox(height: 16),
-                                PlaybackBar(onOpenLyrics: () => _select(2)),
+                                PlaybackBar(
+                                  onOpenLyrics: () => _select(2),
+                                  onOpenPureStage: _openPureStage,
+                                ),
                                 if (!wide) ...[
                                   const SizedBox(height: 8),
                                   GlassPanel(
@@ -172,6 +200,29 @@ class _AppShellState extends ConsumerState<AppShell> {
       const SingleActivator(LogicalKeyboardKey.escape): () =>
           guarded(windows.exitFullScreen),
     };
+  }
+
+  void _openPureStage() {
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 360),
+        reverseTransitionDuration: const Duration(milliseconds: 360),
+        pageBuilder: (_, animation, secondary) => const PureListeningPage(),
+        transitionsBuilder: (_, animation, secondary, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.985, end: 1).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _select(int index) => setState(() => _selectedIndex = index);
@@ -253,7 +304,12 @@ class _AppShellState extends ConsumerState<AppShell> {
         else if (_selectedIndex == 3)
           const Expanded(child: WallpaperStudioPage())
         else
-          Expanded(child: LyricsPage(onGoToLibrary: () => _select(0))),
+          Expanded(
+            child: LyricsPage(
+              onGoToLibrary: () => _select(0),
+              onOpenPureStage: _openPureStage,
+            ),
+          ),
       ],
     );
   }

@@ -1,3 +1,5 @@
+import 'package:ace_music_player/presentation/pages/pure_listening_page.dart';
+
 import 'dart:io';
 
 import 'package:ace_music_player/app.dart';
@@ -64,7 +66,7 @@ void main() {
         if (mode != 'empty') {
           await tester.tap(find.byKey(ValueKey('track-${track.id}')));
           await tester.pumpAndSettle();
-          await tester.tap(find.byTooltip('查看沉浸歌词'));
+          await tester.tap(find.text('歌词').last);
         } else {
           await tester.tap(find.text('歌词').last);
         }
@@ -89,6 +91,15 @@ void main() {
           expect(find.text('Second line'), findsOneWidget);
         }
         expect(tester.takeException(), isNull);
+        if (mode != 'empty') {
+          await tester.tap(find.byTooltip('纯净听歌'));
+          await tester.pumpAndSettle();
+          expect(find.byType(PureListeningPage), findsOneWidget);
+          await tester.tap(find.text('返回 (Esc)'));
+          await tester.pumpAndSettle();
+          expect(find.byType(LyricsPage), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
       });
     }
   }

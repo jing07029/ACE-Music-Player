@@ -1,3 +1,4 @@
+import '../../domain/models/pure_stage_config.dart';
 import '../../domain/models/audio_effect_config.dart';
 import '../../domain/models/window_preferences.dart';
 
@@ -94,6 +95,28 @@ class SettingsRepositoryImpl implements SettingsRepository {
       jsonEncode(preferences.toJson()),
     )) {
       throw StateError('设置保存失败');
+    }
+  }
+
+  @override
+  Future<PureStageConfig> loadPureStageConfig() async {
+    try {
+      final raw = (await _factory()).getString('pureStage.config');
+      return raw == null
+          ? PureStageConfig.defaults
+          : PureStageConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return PureStageConfig.defaults;
+    }
+  }
+
+  @override
+  Future<void> savePureStageConfig(PureStageConfig config) async {
+    if (!await (await _factory()).setString(
+      'pureStage.config',
+      jsonEncode(config.toJson()),
+    )) {
+      throw StateError('听歌舞台设置保存失败');
     }
   }
 

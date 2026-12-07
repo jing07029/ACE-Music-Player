@@ -1,9 +1,12 @@
+import '../models/pure_stage_config.dart';
 import '../models/audio_effect_config.dart';
 import '../models/window_preferences.dart';
 import '../models/wallpaper_config.dart';
 import '../models/playback_preferences.dart';
 
 abstract interface class SettingsRepository {
+  Future<PureStageConfig> loadPureStageConfig();
+  Future<void> savePureStageConfig(PureStageConfig config);
   Future<AudioEffectConfig> loadAudioEffectConfig();
   Future<void> saveAudioEffectConfig(AudioEffectConfig config);
   Future<WindowPreferences> loadWindowPreferences();

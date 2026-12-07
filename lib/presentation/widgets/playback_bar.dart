@@ -1,3 +1,6 @@
+import 'audio_spectrum_bars.dart';
+import '../providers/audio_effect_provider.dart';
+
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,8 +12,8 @@ import '../providers/playback_provider.dart';
 import 'glass_panel.dart';
 
 class PlaybackBar extends ConsumerStatefulWidget {
-  const PlaybackBar({super.key, this.onOpenLyrics});
-  final VoidCallback? onOpenLyrics;
+  const PlaybackBar({super.key, this.onOpenLyrics, this.onOpenPureStage});
+  final VoidCallback? onOpenLyrics, onOpenPureStage;
   @override
   ConsumerState<PlaybackBar> createState() => _PlaybackBarState();
 }
@@ -29,9 +32,10 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
         .clamp(0.0, maximum);
     final fallback = const Icon(Icons.album_outlined, size: 36);
     final info = Tooltip(
-      message: '查看沉浸歌词',
+      message: '纯净听歌模式',
       child: InkWell(
-        onTap: widget.onOpenLyrics,
+        key: const ValueKey('playback-track-info'),
+        onTap: widget.onOpenPureStage ?? widget.onOpenLyrics,
         mouseCursor: SystemMouseCursors.click,
         borderRadius: BorderRadius.circular(10),
         child: Row(
@@ -84,6 +88,24 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                 ],
               ),
             ),
+            if (state.isPlaying)
+              AudioSpectrumBars(
+                isPlaying: true,
+                positionMs: state.position.inMilliseconds,
+                seedKey: track?.id ?? '',
+                barCount: 5,
+                height: 14,
+              ),
+            if (ref.watch(audioEffectProvider).config.enabled)
+              const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child: Text('DSP', style: TextStyle(fontSize: 10)),
+              ),
+            IconButton(
+              tooltip: '纯净听歌模式',
+              onPressed: widget.onOpenPureStage,
+              icon: const Icon(Icons.headphones_outlined),
+            ),
             if (track != null)
               Container(
                 margin: const EdgeInsets.only(left: 8),
@@ -99,7 +121,10 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                 ),
                 child: Text(
                   track.format.toUpperCase(),
-                  style: const TextStyle(fontSize: 11),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
           ],
@@ -140,7 +165,10 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
       children: [
         Text(
           formatDuration(position.toInt()),
-          style: const TextStyle(fontSize: 11),
+          style: const TextStyle(
+            fontSize: 11,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
         ),
         Expanded(
           child: Slider(
@@ -161,7 +189,10 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
         ),
         Text(
           formatDuration(maximum.toInt()),
-          style: const TextStyle(fontSize: 11),
+          style: const TextStyle(
+            fontSize: 11,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
         ),
       ],
     );

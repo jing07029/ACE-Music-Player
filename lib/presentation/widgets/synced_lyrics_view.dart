@@ -16,7 +16,10 @@ class SyncedLyricsView extends StatefulWidget {
     required this.onSeekLine,
     required this.onImportLyric,
     required this.onManageDirectories,
+    this.pureStageStyle = false,
+    this.transparentMode = false,
   });
+  final bool pureStageStyle, transparentMode;
   final LyricDocument? document;
   final int activeIndex;
   final bool isLoading;
@@ -96,7 +99,7 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     if (document == null || document.lines.isEmpty) {
       return Center(
         child: SingleChildScrollView(
-          child: GlassPanel(
+          child: _emptyPanel(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
@@ -185,6 +188,9 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     );
   }
 
+  Widget _emptyPanel({required Widget child}) =>
+      widget.transparentMode ? child : GlassPanel(child: child);
+
   Widget _line(BuildContext context, LyricDocument document, int index) {
     final line = document.lines[index];
     final active = document.isSynced && index == widget.activeIndex;
@@ -198,7 +204,9 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
           border: Border(
             left: BorderSide(
               width: 3,
-              color: active ? accent : Colors.transparent,
+              color: active && !widget.transparentMode
+                  ? accent
+                  : Colors.transparent,
             ),
           ),
         ),
@@ -232,10 +240,19 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
                 AnimatedDefaultTextStyle(
                   duration: const Duration(milliseconds: 350),
                   style: TextStyle(
-                    fontSize: active ? 22 : 16,
+                    fontSize: active
+                        ? (widget.pureStageStyle || widget.transparentMode
+                              ? 27
+                              : 22)
+                        : (widget.pureStageStyle ? 19 : 16),
                     fontWeight: active ? FontWeight.w700 : FontWeight.w400,
                     color: active ? Colors.white : Colors.white70,
-                    shadows: active
+                    shadows: widget.pureStageStyle || widget.transparentMode
+                        ? const [
+                            Shadow(color: Colors.black, blurRadius: 8),
+                            Shadow(color: Colors.black87, blurRadius: 22),
+                          ]
+                        : active
                         ? [
                             Shadow(
                               color: accent.withValues(alpha: 0.5),
@@ -252,7 +269,13 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
                     child: Text(
                       line.translation!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
+                        shadows: widget.pureStageStyle || widget.transparentMode
+                            ? const [
+                                Shadow(color: Colors.black, blurRadius: 8),
+                                Shadow(color: Colors.black87, blurRadius: 22),
+                              ]
+                            : null,
                         fontSize: 14,
                         color: Colors.white70,
                       ),

@@ -17,10 +17,11 @@ class LyricsPage extends ConsumerWidget {
   const LyricsPage({
     super.key,
     this.onGoToLibrary,
+    this.onOpenPureStage,
     this.pickLyricFile,
     this.pickLyricDirectory,
   });
-  final VoidCallback? onGoToLibrary;
+  final VoidCallback? onGoToLibrary, onOpenPureStage;
   final Future<String?> Function()? pickLyricFile, pickLyricDirectory;
 
   Future<void> _import(BuildContext context, WidgetRef ref) async {
@@ -179,6 +180,11 @@ class LyricsPage extends ConsumerWidget {
             ?.customLyricPath ??
         track.customLyricPath;
     final actions = [
+      IconButton(
+        tooltip: '纯净听歌',
+        onPressed: onOpenPureStage,
+        icon: const Icon(Icons.headphones_outlined),
+      ),
       IconButton(
         tooltip: '导入 .lrc',
         onPressed: () => _import(context, ref),

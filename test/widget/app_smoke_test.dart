@@ -1,3 +1,6 @@
+import 'package:ace_music_player/presentation/pages/pure_listening_page.dart';
+import 'package:flutter/services.dart';
+
 import 'package:ace_music_player/presentation/providers/wallpaper_provider.dart';
 import 'package:ace_music_player/presentation/pages/wallpaper_studio_page.dart';
 import 'package:ace_music_player/domain/models/wallpaper_config.dart';
@@ -244,6 +247,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('前往「全部音乐」选择曲目播放'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('纯净听歌模式').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(PureListeningPage), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(PureListeningPage), findsNothing);
+      expect(find.text('前往「全部音乐」选择曲目播放'), findsOneWidget);
     });
   }
   for (final size in [
