@@ -1,3 +1,4 @@
+import '../pages/lyrics_page.dart';
 import '../widgets/wallpaper_backdrop.dart';
 import '../pages/wallpaper_studio_page.dart';
 
@@ -59,7 +60,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const PlaybackBar(),
+                    PlaybackBar(onOpenLyrics: () => _select(2)),
                     if (!wide) ...[
                       const SizedBox(height: 8),
                       GlassPanel(
@@ -162,37 +163,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         else if (_selectedIndex == 3)
           const Expanded(child: WallpaperStudioPage())
         else
-          Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      _icons[_selectedIndex],
-                      size: 64,
-                      color: Colors.white54,
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      library
-                          ? '让喜欢的音乐，在这里相遇'
-                          : '${_labels[_selectedIndex]}，即将开启',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      library ? '添加本地音乐文件夹，开始你的聆听之旅' : '功能正在准备中',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white60),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          Expanded(child: LyricsPage(onGoToLibrary: () => _select(0))),
       ],
     );
   }

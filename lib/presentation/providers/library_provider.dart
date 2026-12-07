@@ -127,6 +127,13 @@ class LibraryNotifier extends Notifier<LibraryState> {
   );
   Future<void> removeDirectory(String path) =>
       _run(() => ref.read(libraryRepositoryProvider).removeDirectory(path));
+  Future<void> updateTrackCustomLyric(String trackId, String? lyricPath) async {
+    final index = await ref
+        .read(libraryRepositoryProvider)
+        .updateTrackCustomLyric(trackId, lyricPath);
+    if (ref.mounted) state = state.copyWith(index: index);
+  }
+
   void selectFolder(String? folder) =>
       state = state.copyWith(selectedFolder: folder);
   void selectTrack(String trackId) =>

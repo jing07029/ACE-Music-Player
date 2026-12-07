@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:audio_metadata_reader/audio_metadata_reader.dart';
 
@@ -23,7 +24,7 @@ class LyricRepositoryImpl implements LyricRepository {
   final EmbeddedLyricReader _readEmbedded;
 
   static Future<String?> _defaultEmbeddedReader(Track track) async =>
-      readMetadata(File(track.filePath)).lyrics;
+      Isolate.run(() => readMetadata(File(track.filePath)).lyrics);
 
   @override
   Future<LyricDocument?> resolveForTrack(

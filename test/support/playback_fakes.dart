@@ -3,9 +3,44 @@ import 'package:ace_music_player/services/wallpaper/wallpaper_service.dart';
 
 import 'dart:async';
 
+import 'package:ace_music_player/domain/models/track.dart';
+import 'package:ace_music_player/domain/models/lyric_document.dart';
+import 'package:ace_music_player/domain/repositories/lyric_repository.dart';
 import 'package:ace_music_player/services/audio/audio_player_service.dart';
 import 'package:ace_music_player/domain/repositories/settings_repository.dart';
 import 'package:ace_music_player/domain/models/playback_preferences.dart';
+
+class FakeLyricRepository implements LyricRepository {
+  List<String> directories = [];
+  final calls = <(Track, List<String>)>[];
+  LyricDocument? document;
+  Future<LyricDocument?> Function(Track)? resolve;
+  Object? loadError;
+  @override
+  Future<LyricDocument?> resolveForTrack(
+    Track track, {
+    List<String> additionalSearchDirectories = const [],
+  }) async {
+    calls.add((track, List.of(additionalSearchDirectories)));
+    return resolve != null ? resolve!(track) : document;
+  }
+
+  @override
+  Future<LyricDocument> loadFromFile(
+    String filePath, {
+    LyricSourceType sourceType = LyricSourceType.customBound,
+  }) async {
+    if (loadError != null) throw loadError!;
+    return document!;
+  }
+
+  @override
+  Future<List<String>> loadLyricDirectories() async => List.of(directories);
+  @override
+  Future<void> saveLyricDirectories(List<String> value) async {
+    directories = List.of(value);
+  }
+}
 
 class FakeSettingsRepository implements SettingsRepository {
   List<String> lyricDirectories = [];

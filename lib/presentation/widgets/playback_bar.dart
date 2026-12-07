@@ -9,7 +9,8 @@ import '../providers/playback_provider.dart';
 import 'glass_panel.dart';
 
 class PlaybackBar extends ConsumerStatefulWidget {
-  const PlaybackBar({super.key});
+  const PlaybackBar({super.key, this.onOpenLyrics});
+  final VoidCallback? onOpenLyrics;
   @override
   ConsumerState<PlaybackBar> createState() => _PlaybackBarState();
 }
@@ -27,72 +28,83 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     final position = (_dragPosition ?? state.position.inMilliseconds.toDouble())
         .clamp(0.0, maximum);
     final fallback = const Icon(Icons.album_outlined, size: 36);
-    final info = Row(
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: const [
-              BoxShadow(
-                color: Colors.black38,
-                blurRadius: 12,
-                offset: Offset(0, 3),
+    final info = Tooltip(
+      message: '查看沉浸歌词',
+      child: InkWell(
+        onTap: widget.onOpenLyrics,
+        mouseCursor: SystemMouseCursors.click,
+        borderRadius: BorderRadius.circular(10),
+        child: Row(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black38,
+                    blurRadius: 12,
+                    offset: Offset(0, 3),
+                  ),
+                ],
               ),
-            ],
-          ),
-          width: 40,
-          height: 40,
-          child: track?.coverCachePath == null
-              ? fallback
-              : ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.file(
-                    File(track!.coverCachePath!),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, error, stack) => fallback,
+              width: 40,
+              height: 40,
+              child: track?.coverCachePath == null
+                  ? fallback
+                  : ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.file(
+                        File(track!.coverCachePath!),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, error, stack) => fallback,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    track?.title ?? '暂无播放曲目',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (track != null)
+                    Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 12,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (track != null)
+              Container(
+                margin: const EdgeInsets.only(left: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.25),
                   ),
                 ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                track?.title ?? '暂无播放曲目',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (track != null)
-                Text(
-                  track.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white60, fontSize: 12),
+                child: Text(
+                  track.format.toUpperCase(),
+                  style: const TextStyle(fontSize: 11),
                 ),
-            ],
-          ),
-        ),
-        if (track != null)
-          Container(
-            margin: const EdgeInsets.only(left: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary
-                  .withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.primary
-                    .withValues(alpha: 0.25),
               ),
-            ),
-            child: Text(
-              track.format.toUpperCase(),
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
     final controls = Row(
       mainAxisSize: MainAxisSize.min,

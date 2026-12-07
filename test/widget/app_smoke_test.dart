@@ -56,7 +56,12 @@ class MemoryLibraryRepository implements LibraryRepository {
       index = LibraryIndex();
   @override
   Future<LibraryIndex> updateTrackCustomLyric(String id, String? path) async =>
-      index;
+      index = index.copyWith(
+        tracks: [
+          for (final track in index.tracks)
+            track.id == id ? track.copyWith(customLyricPath: path) : track,
+        ],
+      );
 }
 
 void main() {
@@ -236,7 +241,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('歌词').last);
       await tester.pumpAndSettle();
-      expect(find.text('歌词，即将开启'), findsOneWidget);
+      expect(find.text('前往「全部音乐」选择曲目播放'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
