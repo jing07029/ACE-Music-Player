@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/platform/android_media_bridge.dart';
 import '../../data/storage/settings_repository_impl.dart';
 import '../../domain/models/playback_mode.dart';
 import '../../domain/models/playback_preferences.dart';
@@ -68,6 +69,10 @@ class PlaybackState {
 class PlaybackNotifier extends Notifier<PlaybackState> {
   late AudioPlayerService _audio;
   late SettingsRepository _settings;
+  late AndroidMediaBridge _media;
+  final _mediaSyncClock = Stopwatch();
+  PlaybackState? _lastMediaState;
+  bool _opening = false;
   Future<void> _pending = Future.value();
   bool _opened = false;
   bool _completionPending = false;
@@ -84,6 +89,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   PlaybackState build() {
     _audio = ref.read(audioPlayerServiceProvider);
     _settings = ref.read(settingsRepositoryProvider);
+    _media = ref.read(androidMediaBridgeProvider);
     ref.onDispose(() {
       _volumeSaveTimer?.cancel();
       final preferences = _unsavedVolume;
@@ -112,6 +118,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       ref.onDispose(() => unawaited(subscription.cancel()));
     }
 
+    listen(
+      _media.commandStream,
+      (command) => unawaited(_onMediaCommand(command)),
+    );
+    listenSelf((_, next) => _syncMedia(next));
     listen(_audio.positionStream, (v) => state = state.copyWith(position: v));
     listen(_audio.durationStream, (v) => state = state.copyWith(duration: v));
     listen(_audio.playingStream, (v) => state = state.copyWith(isPlaying: v));
@@ -130,6 +141,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
             if (state.mode == PlaybackMode.repeatOne) {
               await _audio.seek(Duration.zero);
               await _audio.play();
+              if (ref.mounted) _syncMedia(state, seekPosition: Duration.zero);
             } else {
               final queue = state.queue.next(isAutoComplete: true);
               if (queue == null) {
@@ -160,6 +172,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
           if (oldId != null && !next.index.tracks.any((t) => t.id == oldId)) {
             await _audio.stop();
             _opened = false;
+            _stopMedia();
             state = state.copyWith(
               queue: queue,
               position: Duration.zero,
@@ -192,6 +205,78 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       }
     });
     return PlaybackState();
+  }
+
+  Future<void> _onMediaCommand(AndroidMediaCommand command) =>
+      switch (command.action) {
+        'play' => _run(() async {
+          if (_opened) {
+            await _audio.play();
+          } else {
+            await _openSelection();
+          }
+        }),
+        'pause' => _run(_audio.pause),
+        'togglePlayPause' => togglePlayPause(),
+        'next' => next(),
+        'previous' => previous(),
+        'seek' when command.positionMs != null => seek(
+          Duration(milliseconds: command.positionMs!),
+        ),
+        'stop' => _run(() async {
+          await _audio.stop();
+          _opened = false;
+          state = state.copyWith(isPlaying: false, position: Duration.zero);
+          _stopMedia();
+        }),
+        'duckStart' => _run(() => _audio.setDucked(true)),
+        'duckEnd' => _run(() => _audio.setDucked(false)),
+        _ => Future.value(),
+      };
+
+  void _syncMedia(PlaybackState current, {Duration? seekPosition}) {
+    if (_opening) return;
+    final track = current.currentTrack;
+    if (track == null) {
+      if (_lastMediaState != null) _stopMedia();
+      return;
+    }
+    final previous = _lastMediaState;
+    final changed =
+        !identical(track, previous?.currentTrack) ||
+        current.isPlaying != previous?.isPlaying ||
+        current.duration != previous?.duration;
+    final periodic =
+        current.isPlaying &&
+        current.position != previous?.position &&
+        _mediaSyncClock.elapsed >= const Duration(seconds: 5);
+    if (!changed && seekPosition == null && !periodic) return;
+    _lastMediaState = current;
+    _mediaSyncClock
+      ..reset()
+      ..start();
+    _sendToMedia(
+      _media.updatePlaybackState(
+        track: track,
+        isPlaying: current.isPlaying,
+        position: seekPosition ?? current.position,
+        duration: current.duration,
+      ),
+    );
+  }
+
+  void _stopMedia() {
+    _lastMediaState = null;
+    _mediaSyncClock.stop();
+    _sendToMedia(_media.stopService());
+  }
+
+  void _sendToMedia(Future<void> update) {
+    unawaited(
+      update.catchError((Object error) {
+        if (ref.mounted) _error(error);
+      }),
+    );
   }
 
   void _restore() {
@@ -285,20 +370,24 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     if (track == null) return;
     final wasOpened = _opened;
     _opened = false;
-    if (wasOpened) {
-      await _audio.stop();
+    _opening = true;
+    try {
+      if (wasOpened) await _audio.stop();
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        queue: queue,
+        position: Duration.zero,
+        duration: Duration(milliseconds: track.durationMs),
+        isPlaying: false,
+        errorMessage: null,
+      );
+      await _audio.open(track.filePath);
+      if (!ref.mounted) return;
+      _opened = true;
+    } finally {
+      _opening = false;
+      if (ref.mounted) _syncMedia(state);
     }
-    if (!ref.mounted) return;
-    state = state.copyWith(
-      queue: queue,
-      position: Duration.zero,
-      duration: Duration(milliseconds: track.durationMs),
-      isPlaying: false,
-      errorMessage: null,
-    );
-    await _audio.open(track.filePath);
-    if (!ref.mounted) return;
-    _opened = true;
     _lastTrackId = track.id;
     await _save();
   }
@@ -337,12 +426,17 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       await _audio.playOrPause();
       return;
     }
-    var queue = state.queue;
-    if (queue.currentTrack == null) {
-      queue = queue.setQueue(ref.read(libraryProvider).index.tracks);
-    }
-    await _open(queue);
+    await _openSelection();
   });
+
+  Future<void> _openSelection() {
+    final queue = state.queue;
+    return _open(
+      queue.currentTrack == null
+          ? queue.setQueue(ref.read(libraryProvider).index.tracks)
+          : queue,
+    );
+  }
 
   /// Await the same command queue so a pending open cannot retain the file.
   /// Let stop failures propagate to abort disk deletion safely.
@@ -352,6 +446,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
       await _audio.stop();
       if (ref.mounted) {
         state = state.copyWith(isPlaying: false, position: Duration.zero);
+        _stopMedia();
       }
     });
     _pending = result.catchError((Object error) {
@@ -370,14 +465,14 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   });
   Future<void> seek(Duration position) => _run(() async {
     if (!_opened) return;
-    await _audio.seek(
-      Duration(
-        microseconds: position.inMicroseconds.clamp(
-          0,
-          state.duration.inMicroseconds < 0 ? 0 : state.duration.inMicroseconds,
-        ),
+    final target = Duration(
+      microseconds: position.inMicroseconds.clamp(
+        0,
+        state.duration.inMicroseconds < 0 ? 0 : state.duration.inMicroseconds,
       ),
     );
+    await _audio.seek(target);
+    if (ref.mounted) _syncMedia(state, seekPosition: target);
   });
   Future<void> cycleMode() => _run(() async {
     state = state.copyWith(queue: state.queue.setMode(state.mode.nextMode));

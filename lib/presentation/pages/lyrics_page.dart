@@ -1,10 +1,10 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/local_file_picker.dart';
 import '../../domain/models/lyric_document.dart';
 import '../../domain/models/track.dart';
 import '../providers/library_provider.dart';
@@ -29,11 +29,7 @@ class LyricsPage extends ConsumerWidget {
     try {
       final path = pickLyricFile != null
           ? await pickLyricFile!()
-          : (await openFile(
-              acceptedTypeGroups: [
-                const XTypeGroup(label: 'LRC 歌词', extensions: ['lrc']),
-              ],
-            ))?.path;
+          : await ref.read(localFilePickerProvider).pickLyricFile();
       if (path != null && context.mounted) {
         await ref.read(lyricProvider.notifier).importAndBindLyric(path);
       }
@@ -146,7 +142,9 @@ class LyricsPage extends ConsumerWidget {
                             try {
                               final path = pickLyricDirectory != null
                                   ? await pickLyricDirectory!()
-                                  : await getDirectoryPath();
+                                  : await ref
+                                        .read(localFilePickerProvider)
+                                        .pickDirectoryPath();
                               if (path != null && context.mounted) {
                                 await ref
                                     .read(lyricProvider.notifier)

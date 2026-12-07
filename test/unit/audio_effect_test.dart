@@ -10,6 +10,37 @@ import 'package:ace_music_player/core/utils/audio_filter_builder.dart';
 import 'package:ace_music_player/data/storage/settings_repository_impl.dart';
 
 void main() {
+  for (final driver in ['audiotrack', 'aaudio', 'opensles']) {
+    test('$driver reports Android output and preserves DSP precedence', () {
+      const format = AudioFormatSnapshot(sampleRate: 48000);
+      expect(
+        AudioSignalPath.evaluate(
+          source: format,
+          output: format,
+          driver: driver,
+        ).verdict,
+        AudioSignalVerdict.mobileDirect,
+      );
+      expect(
+        AudioSignalPath.evaluate(
+          source: const AudioFormatSnapshot(),
+          output: const AudioFormatSnapshot(),
+          driver: driver,
+        ).verdict,
+        AudioSignalVerdict.mobileDirect,
+      );
+      expect(
+        AudioSignalPath.evaluate(
+          source: format,
+          output: format,
+          driver: driver,
+          dspActive: true,
+        ).verdict,
+        AudioSignalVerdict.dspProcessed,
+      );
+    });
+  }
+
   test('exclusive mode migration, equality and actual DSP bypass', () {
     expect(
       AudioEffectConfig.fromJson({'exclusiveAudioMode': true}).exclusiveMode,
@@ -134,10 +165,7 @@ void main() {
     );
     expect(evaluate().verdict, AudioSignalVerdict.bitPerfect);
     expect(evaluate(exclusive: false).verdict, AudioSignalVerdict.sharedMixer);
-    expect(
-      evaluate(driver: 'audiotrack').verdict,
-      AudioSignalVerdict.sharedMixer,
-    );
+    expect(evaluate(driver: 'alsa').verdict, AudioSignalVerdict.sharedMixer);
     expect(
       evaluate(rate: 48000).verdict,
       AudioSignalVerdict.exclusiveResampled,

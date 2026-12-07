@@ -1,0 +1,262 @@
+import 'package:ace_music_player/core/platform/local_file_picker.dart';
+import 'package:ace_music_player/core/theme/app_theme.dart';
+import 'package:ace_music_player/domain/models/library_index.dart';
+import 'package:ace_music_player/domain/models/library_scan_progress.dart';
+import 'package:ace_music_player/domain/models/pure_stage_config.dart';
+import 'package:ace_music_player/presentation/pages/library_page.dart';
+import 'package:ace_music_player/presentation/pages/lyrics_page.dart';
+import 'package:ace_music_player/presentation/pages/pure_listening_page.dart';
+import 'package:ace_music_player/presentation/pages/settings_page.dart';
+import 'package:ace_music_player/presentation/pages/wallpaper_studio_page.dart';
+import 'package:ace_music_player/presentation/providers/library_provider.dart';
+import 'package:ace_music_player/presentation/providers/lyric_provider.dart';
+import 'package:ace_music_player/presentation/providers/playback_provider.dart';
+import 'package:ace_music_player/presentation/providers/wallpaper_provider.dart';
+import 'package:ace_music_player/presentation/providers/window_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/playback_fakes.dart';
+import '../unit/lyric_notifier_test.dart' show bilingualDocument;
+import '../unit/track_model_test.dart' show sampleTrack;
+import 'app_smoke_test.dart' show MemoryLibraryRepository;
+
+class _AndroidPicker implements LocalFilePicker {
+  final calls = <String>[];
+  bool granted = false;
+
+  @override
+  bool get isAndroid => true;
+
+  @override
+  Future<AndroidStoragePermissionStatus> checkStoragePermissions() async =>
+      AndroidStoragePermissionStatus(
+        audioGranted: granted,
+        allFilesGranted: false,
+        notificationGranted: granted,
+        sdkInt: 35,
+      );
+
+  @override
+  Future<AndroidStoragePermissionStatus> requestAudioPermissions() async {
+    calls.add('authorize');
+    granted = true;
+    return checkStoragePermissions();
+  }
+
+  @override
+  Future<String?> pickDirectoryPath() async {
+    calls.add('directory');
+    return '/storage/emulated/0/音乐';
+  }
+
+  @override
+  Future<String?> pickLyricFile() async {
+    calls.add('lyric');
+    return '/storage/emulated/0/歌词.lrc';
+  }
+
+  @override
+  Future<String?> pickWallpaperImage() async {
+    calls.add('wallpaper');
+    return '/storage/emulated/0/壁纸.png';
+  }
+
+  @override
+  Future<List<String>> detectCommonMusicDirectories() async {
+    calls.add('quickScan');
+    return ['/storage/emulated/0/Music', '/storage/emulated/0/KuGou'];
+  }
+
+  @override
+  Future<void> openAppSettings() async => calls.add('settings');
+
+  @override
+  Future<void> requestAllFilesAccess() async => calls.add('allFiles');
+}
+
+class _Library extends MemoryLibraryRepository {
+  _Library(super.index);
+
+  @override
+  Future<LibraryIndex> scanDirectories(
+    List<String> roots, {
+    void Function(LibraryScanProgress)? onProgress,
+  }) async => index = index.copyWith(rootDirectories: roots);
+}
+
+void main() {
+  final tracks = [
+    sampleTrack().copyWith(coverCachePath: null, customLyricPath: null),
+    sampleTrack(id: 'two', title: '第二首').copyWith(
+      coverCachePath: null,
+      customLyricPath: null,
+      filePath: '/music/two.flac',
+    ),
+  ];
+  late _AndroidPicker picker;
+  late ProviderContainer container;
+  late _Library library;
+  late FakeAudioPlayerService audio;
+  late FakeWallpaperService wallpaper;
+
+  Future<void> mount(WidgetTester tester, Widget page) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(const Color(0xFF67E8F9)),
+          home: Scaffold(body: page),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  setUp(() {
+    audio = FakeAudioPlayerService();
+    picker = _AndroidPicker();
+    library = _Library(LibraryIndex());
+    wallpaper = FakeWallpaperService();
+    final windows = FakeDesktopWindowController(isDesktop: false);
+    container = ProviderContainer(
+      overrides: [
+        localFilePickerProvider.overrideWithValue(picker),
+        libraryRepositoryProvider.overrideWithValue(library),
+        audioPlayerServiceProvider.overrideWithValue(audio),
+        settingsRepositoryProvider.overrideWithValue(
+          FakeSettingsRepository()
+            ..pureStage = const PureStageConfig(
+              style: PureStageStyle.zen,
+              autoHideHud: false,
+            ),
+        ),
+        desktopWindowControllerProvider.overrideWithValue(windows),
+        wallpaperServiceProvider.overrideWithValue(wallpaper),
+        lyricRepositoryProvider.overrideWithValue(
+          FakeLyricRepository()..document = bilingualDocument,
+        ),
+      ],
+    );
+  });
+
+  tearDown(() async {
+    container.dispose();
+    await audio.dispose();
+  });
+
+  void phone(WidgetTester tester) {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  testWidgets('empty library offers Android grants and batch quick scan', (
+    tester,
+  ) async {
+    phone(tester);
+    await mount(tester, const LibraryPage(folders: false));
+    expect(find.text('读取本机音乐需要存储权限'), findsOneWidget);
+    expect(find.text('快速扫描本机音乐目录'), findsOneWidget);
+    await tester.tap(find.text('授权读取音乐'));
+    await tester.pumpAndSettle();
+    expect(find.text('读取本机音乐需要存储权限'), findsNothing);
+
+    await tester.tap(find.text('选择音乐文件夹'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('快速扫描本机音乐目录'));
+    await tester.pumpAndSettle();
+    expect(picker.calls, ['authorize', 'directory', 'quickScan']);
+    expect(library.index.rootDirectories, [
+      '/storage/emulated/0/音乐',
+      '/storage/emulated/0/Music',
+      '/storage/emulated/0/KuGou',
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settings show Android storage and audio controls on a phone', (
+    tester,
+  ) async {
+    phone(tester);
+    await mount(tester, const SettingsPage());
+    expect(find.text('ANDROID'), findsOneWidget);
+    expect(find.text('存储权限与本机曲库'), findsOneWidget);
+    expect(find.text('音频读取权限 · 未授权'), findsOneWidget);
+    await tester.tap(find.text('所有文件访问'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开系统应用设置'));
+    await tester.pumpAndSettle();
+    expect(picker.calls, ['allFiles', 'settings']);
+    expect(find.byKey(const ValueKey('hifi-signal-path')), findsOneWidget);
+    expect(find.text('启用 10 段均衡器'), findsOneWidget);
+    expect(find.text('动态响度均衡（ReplayGain）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('audio-exclusive-mode')), findsNothing);
+    expect(find.byKey(const ValueKey('audio-output-device')), findsNothing);
+    expect(find.text('窗口与显示设置'), findsNothing);
+    expect(find.text('桌面快捷键'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lyric and wallpaper actions use the Android picker', (
+    tester,
+  ) async {
+    phone(tester);
+    library.index = LibraryIndex(tracks: tracks);
+    await mount(tester, const LyricsPage());
+    await container.read(playbackProvider.notifier).playTrack(tracks.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('导入 .lrc'));
+    await tester.pumpAndSettle();
+    expect(
+      library.index.tracks.first.customLyricPath,
+      '/storage/emulated/0/歌词.lrc',
+    );
+
+    await mount(tester, const WallpaperStudioPage());
+    await tester.tap(find.text('更换壁纸'));
+    await tester.pumpAndSettle();
+    expect(picker.calls, ['lyric', 'wallpaper']);
+    expect(
+      container.read(wallpaperProvider).config.imagePath,
+      wallpaper.importedPath,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile stage handles song swipes and exits from the header', (
+    tester,
+  ) async {
+    phone(tester);
+    library.index = LibraryIndex(tracks: tracks);
+    await mount(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const PureListeningPage()),
+          ),
+          child: const Text('打开舞台'),
+        ),
+      ),
+    );
+    await container.read(playbackProvider.notifier).playQueue(tracks);
+    await tester.tap(find.text('打开舞台'));
+    await tester.pumpAndSettle();
+    expect(find.text('返回'), findsOneWidget);
+    expect(find.text('返回 (Esc)'), findsNothing);
+
+    await tester.flingFrom(const Offset(300, 300), const Offset(-180, 0), 700);
+    await tester.pumpAndSettle();
+    expect(container.read(playbackProvider).currentTrack?.id, tracks.last.id);
+    await tester.flingFrom(const Offset(85, 300), const Offset(180, 0), 700);
+    await tester.pumpAndSettle();
+    expect(container.read(playbackProvider).currentTrack?.id, tracks.first.id);
+    await tester.fling(find.text('返回'), const Offset(0, 170), 700);
+    await tester.pumpAndSettle();
+    expect(find.byType(PureListeningPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}

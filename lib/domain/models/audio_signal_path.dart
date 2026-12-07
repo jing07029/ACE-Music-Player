@@ -30,6 +30,7 @@ enum AudioSignalVerdict {
   idle('待机'),
   bitPerfect('Bit-Perfect 原生逐位无损'),
   exclusiveResampled('WASAPI 独占（设备采样率适配）'),
+  mobileDirect('Android 本地无损输出'),
   sharedMixer('经过系统共享混音器（非独占无损）'),
   dspProcessed('10 段均衡器调音处理中'),
   exclusiveSoftwareVolume('WASAPI 独占无损（软件音量调节中）');
@@ -81,7 +82,9 @@ class AudioSignalPath {
     bool softwareVolumeActive = false,
   }) {
     // A requested exclusive mode alone is insufficient: WASAPI must be active.
-    final exclusive = exclusiveActive && driver.toLowerCase() == 'wasapi';
+    final backend = driver.toLowerCase();
+    final exclusive = exclusiveActive && backend == 'wasapi';
+    final mobile = const {'audiotrack', 'opensles', 'aaudio'}.contains(backend);
     final ready =
         source.sampleRate != null &&
         output.sampleRate != null &&
@@ -93,7 +96,9 @@ class AudioSignalPath {
         !softwareVolumeActive &&
         source.sampleRate != null &&
         output.sampleRate == source.sampleRate;
-    final verdict = !ready
+    final verdict = mobile && !dspActive && !exclusive
+        ? AudioSignalVerdict.mobileDirect
+        : !ready
         ? AudioSignalVerdict.idle
         : dspActive || (exclusive && replayGainActive)
         ? AudioSignalVerdict.dspProcessed

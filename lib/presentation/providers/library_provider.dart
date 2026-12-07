@@ -157,6 +157,15 @@ class LibraryNotifier extends Notifier<LibraryState> {
         .read(libraryRepositoryProvider)
         .addDirectory(path, onProgress: _progress),
   );
+  Future<void> addDirectories(List<String> paths) => _run(
+    () => ref
+        .read(libraryRepositoryProvider)
+        .scanDirectories(
+          {...state.index.rootDirectories, ...paths}.toList(),
+          onProgress: _progress,
+        ),
+  );
+
   Future<void> rescanAll() => _run(
     () => ref
         .read(libraryRepositoryProvider)

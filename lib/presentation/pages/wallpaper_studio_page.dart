@@ -1,11 +1,10 @@
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/constants/supported_formats.dart';
+import '../../core/platform/local_file_picker.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/models/wallpaper_config.dart';
 import '../providers/wallpaper_provider.dart';
@@ -27,16 +26,7 @@ class WallpaperStudioPage extends ConsumerWidget {
       try {
         final path = pickImage != null
             ? await pickImage!()
-            : (await openFile(
-                acceptedTypeGroups: [
-                  XTypeGroup(
-                    label: '壁纸图片',
-                    extensions: supportedWallpaperExtensions
-                        .map((e) => e.substring(1))
-                        .toList(),
-                  ),
-                ],
-              ))?.path;
+            : await ref.read(localFilePickerProvider).pickWallpaperImage();
         if (path != null && context.mounted) {
           await notifier.importCustomWallpaper(path);
         }

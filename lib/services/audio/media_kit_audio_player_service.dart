@@ -11,6 +11,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   final Player _player = Player();
   bool _disposed = false;
   double _userVolume = 0.8;
+  bool _ducked = false;
   double _dspHeadroomDb = 0;
   double _systemCompensationDb = 0;
   bool _systemMuted = false;
@@ -39,7 +40,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   }
 
   double _effectiveMpvVolume() => computeEffectiveMpvVolume(
-    userVolume: _userVolume,
+    userVolume: _ducked ? _userVolume * 0.25 : _userVolume,
     exclusive: _exclusive,
     allowSoftwareVolume: _allowSoftwareVolume,
     dspHeadroomDb: _dspHeadroomDb,
@@ -250,6 +251,13 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   @override
   Future<void> setVolume(double volume) => _changeOutput(() async {
     _userVolume = volume.isFinite ? volume.clamp(0.0, 1.0) : 0.8;
+    await _writeVolume(_effectiveMpvVolume());
+  });
+
+  @override
+  Future<void> setDucked(bool ducked) => _changeOutput(() async {
+    if (_ducked == ducked) return;
+    _ducked = ducked;
     await _writeVolume(_effectiveMpvVolume());
   });
 

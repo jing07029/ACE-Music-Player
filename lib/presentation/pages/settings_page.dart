@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../../core/platform/local_file_picker.dart';
 import '../../core/utils/audio_filter_builder.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,9 +20,26 @@ class SettingsPage extends ConsumerWidget {
     final audio = ref.watch(audioEffectProvider);
     final config = audio.config;
     final effects = ref.read(audioEffectProvider.notifier);
-    final window = ref.watch(windowProvider);
-    final windows = ref.read(windowProvider.notifier);
     final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
+    final window = desktop ? ref.watch(windowProvider) : null;
+    final windows = desktop ? ref.read(windowProvider.notifier) : null;
+    final picker = ref.watch(localFilePickerProvider);
+    final permissions = !desktop && picker.isAndroid
+        ? ref.watch(androidStoragePermissionsProvider)
+        : null;
+
+    Future<void> storageAction(Future<void> Function() action) async {
+      try {
+        await action();
+        if (context.mounted) ref.invalidate(androidStoragePermissionsProvider);
+      } catch (error) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('无法完成存储操作：$error')));
+        }
+      }
+    }
+
     final accent = Theme.of(context).colorScheme.primary;
 
     Widget section(String tag, String title, List<Widget> children) => Padding(
@@ -98,6 +116,7 @@ class SettingsPage extends ConsumerWidget {
     );
 
     final verdictColor = switch (audio.signalPath.verdict) {
+      AudioSignalVerdict.mobileDirect => const Color(0xFF4ADE80),
       AudioSignalVerdict.bitPerfect => const Color(0xFF4ADE80),
       AudioSignalVerdict.exclusiveResampled => const Color(0xFF60A5FA),
       AudioSignalVerdict.exclusiveSoftwareVolume => const Color(0xFF38BDF8),
@@ -108,6 +127,43 @@ class SettingsPage extends ConsumerWidget {
 
     return ListView(
       children: [
+        if (permissions != null)
+          section('ANDROID', '存储权限与本机曲库', [
+            permissions.when(
+              loading: () => const LinearProgressIndicator(),
+              error: (_, _) => OutlinedButton(
+                onPressed: () =>
+                    ref.invalidate(androidStoragePermissionsProvider),
+                child: const Text('重新检查权限'),
+              ),
+              data: (status) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('音频读取权限 · ${status.audioGranted ? '已授权' : '未授权'}'),
+                  if (!status.audioGranted || !status.notificationGranted)
+                    TextButton(
+                      onPressed: () => storageAction(() async {
+                        await picker.requestAudioPermissions();
+                      }),
+                      child: Text(status.audioGranted ? '授权播放通知' : '授权读取音乐'),
+                    ),
+                  if (status.sdkInt >= 30)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('所有文件访问'),
+                      subtitle: const Text('用于读取同目录 .lrc 歌词'),
+                      value: status.allFilesGranted,
+                      onChanged: (_) =>
+                          storageAction(picker.requestAllFilesAccess),
+                    ),
+                ],
+              ),
+            ),
+            OutlinedButton(
+              onPressed: () => storageAction(picker.openAppSettings),
+              child: const Text('打开系统应用设置'),
+            ),
+          ]),
         section('AUDIO DSP // 声音修饰润色', '声音控制与 Hi-Fi 无损输出', [
           Container(
             key: const ValueKey('hifi-signal-path'),
@@ -177,106 +233,119 @@ class SettingsPage extends ConsumerWidget {
               ],
             ),
           ),
-          Text(
-            '输出设备',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.70),
+          if (desktop) ...[
+            Text(
+              '输出设备',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.70),
+              ),
             ),
-          ),
-          DropdownButton<String>(
-            key: const ValueKey('audio-output-device'),
-            value: audio.audioDevices.any((d) => d.name == config.audioDeviceId)
-                ? config.audioDeviceId
-                : 'auto',
-            isExpanded: true,
-            items: [
-              for (final device in audio.audioDevices)
-                DropdownMenuItem(
-                  value: device.name,
-                  child: Text(
-                    device.description,
-                    overflow: TextOverflow.ellipsis,
+            DropdownButton<String>(
+              key: const ValueKey('audio-output-device'),
+              value:
+                  audio.audioDevices.any((d) => d.name == config.audioDeviceId)
+                  ? config.audioDeviceId
+                  : 'auto',
+              isExpanded: true,
+              items: [
+                for (final device in audio.audioDevices)
+                  DropdownMenuItem(
+                    value: device.name,
+                    child: Text(
+                      device.description,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) effects.setAudioDevice(value);
+              },
+            ),
+            Wrap(
+              key: const ValueKey('audio-exclusive-mode'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (mode, label, key) in [
+                  (AudioExclusiveMode.off, '共享混音', 'audio-exclusive-off'),
+                  (
+                    AudioExclusiveMode.autoWhenSolo,
+                    '智能自动独占',
+                    'audio-exclusive-auto',
+                  ),
+                  (
+                    AudioExclusiveMode.always,
+                    '始终强制独占',
+                    'audio-exclusive-always',
+                  ),
+                ])
+                  ChoiceChip(
+                    key: ValueKey(key),
+                    label: Text(label),
+                    selected: config.exclusiveMode == mode,
+                    onSelected: Platform.isWindows
+                        ? (_) => effects.setExclusiveMode(mode)
+                        : null,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              Platform.isWindows
+                  ? '共享混音可同时发声并使用均衡器。智能自动独占通过系统媒体控制（SMTC）与音频会话监测自动避让其他软件（切回共享后留有 5 秒缓冲窗口）；若部分独立游戏/语音软件仍需同时发声，可切至「共享混音」。始终强制独占会锁定 WASAPI 输出。'
+                  : '仅 Windows 支持独占输出',
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.52),
+              ),
+            ),
+            const SizedBox(height: 4),
+            if (config.exclusiveMode != AudioExclusiveMode.off)
+              SwitchListTile(
+                key: const ValueKey('audio-exclusive-softvol'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('独占模式下允许软件音量调节（推荐）'),
+                subtitle: Text(
+                  config.exclusiveSoftwareVolume
+                      ? '避免共享与独占切换时音量突变。应用音量条与滚轮随时可调，调至 100% 且无需系统衰减时可实现 Bit-Perfect 逐位无损。'
+                      : '独占时锁定 100% 满音量逐位直通。请先调低耳放或系统硬件音量。应用内音量滑条将锁定，静音仍可用。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: config.exclusiveSoftwareVolume
+                        ? Colors.white.withValues(alpha: 0.62)
+                        : const Color(0xFFFCD34D),
                   ),
                 ),
+                value: config.exclusiveSoftwareVolume,
+                onChanged: effects.setExclusiveSoftwareVolume,
+              ),
+            if (audio.effectiveExclusiveActive) ...[
+              Container(
+                margin: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF4ADE80).withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(
+                    color: const Color(0xFF4ADE80).withValues(alpha: 0.26),
+                  ),
+                ),
+                child: Text(
+                  'Hi-Fi WASAPI 独占直通中：全部均衡器与音效处理已自动旁路以保证逐位无损（切回共享混音后可启用均衡器）',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.85),
+                  ),
+                ),
+              ),
             ],
-            onChanged: (value) {
-              if (value != null) effects.setAudioDevice(value);
-            },
-          ),
-          Wrap(
-            key: const ValueKey('audio-exclusive-mode'),
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (mode, label, key) in [
-                (AudioExclusiveMode.off, '共享混音', 'audio-exclusive-off'),
-                (
-                  AudioExclusiveMode.autoWhenSolo,
-                  '智能自动独占',
-                  'audio-exclusive-auto',
-                ),
-                (AudioExclusiveMode.always, '始终强制独占', 'audio-exclusive-always'),
-              ])
-                ChoiceChip(
-                  key: ValueKey(key),
-                  label: Text(label),
-                  selected: config.exclusiveMode == mode,
-                  onSelected: Platform.isWindows
-                      ? (_) => effects.setExclusiveMode(mode)
-                      : null,
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            Platform.isWindows
-                ? '共享混音可同时发声并使用均衡器。智能自动独占通过系统媒体控制（SMTC）与音频会话监测自动避让其他软件（切回共享后留有 5 秒缓冲窗口）；若部分独立游戏/语音软件仍需同时发声，可切至「共享混音」。始终强制独占会锁定 WASAPI 输出。'
-                : '仅 Windows 支持独占输出',
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.52),
-            ),
-          ),
-          const SizedBox(height: 4),
-          if (config.exclusiveMode != AudioExclusiveMode.off)
-            SwitchListTile(
-              key: const ValueKey('audio-exclusive-softvol'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('独占模式下允许软件音量调节（推荐）'),
-              subtitle: Text(
-                config.exclusiveSoftwareVolume
-                    ? '避免共享与独占切换时音量突变。应用音量条与滚轮随时可调，调至 100% 且无需系统衰减时可实现 Bit-Perfect 逐位无损。'
-                    : '独占时锁定 100% 满音量逐位直通。请先调低耳放或系统硬件音量。应用内音量滑条将锁定，静音仍可用。',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: config.exclusiveSoftwareVolume
-                      ? Colors.white.withValues(alpha: 0.62)
-                      : const Color(0xFFFCD34D),
-                ),
-              ),
-              value: config.exclusiveSoftwareVolume,
-              onChanged: effects.setExclusiveSoftwareVolume,
-            ),
-          if (audio.effectiveExclusiveActive) ...[
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: const Color(0xFF4ADE80).withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(
-                  color: const Color(0xFF4ADE80).withValues(alpha: 0.26),
-                ),
-              ),
-              child: Text(
-                'Hi-Fi WASAPI 独占直通中：全部均衡器与音效处理已自动旁路以保证逐位无损（切回共享混音后可启用均衡器）',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.85),
-                ),
-              ),
-            ),
+          ] else if (picker.isAndroid) ...[
+            const Text('支持后台播放、通知栏和锁屏控制。耳机拔出或蓝牙音频断开时自动暂停。'),
+            const SizedBox(height: 8),
           ],
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -354,32 +423,30 @@ class SettingsPage extends ConsumerWidget {
               style: const TextStyle(color: Colors.orangeAccent),
             ),
         ]),
-        section('WINDOW // 窗口控制', '窗口与显示设置', [
-          SwitchListTile(
-            key: const ValueKey('desktop-mini-on-minimize'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('最小化主窗口时切换桌面悬浮窗'),
-            subtitle: const Text('开启后点击最小化转为桌面悬浮小窗；点击关闭（×）始终彻底退出软件'),
-            value: window.preferences.minimizeToDesktopWidgetOnMinimize,
-            onChanged: desktop
-                ? windows.setMinimizeToDesktopWidgetOnMinimize
-                : null,
-          ),
-          SwitchListTile(
-            key: const ValueKey('desktop-mini-always-on-top'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('桌面悬浮窗置顶显示（否则仅贴桌面底层）'),
-            subtitle: Text(
-              '关闭时仅贴于桌面底层（切回桌面可见、绝不遮挡其他软件）；开启后置顶显示在所有窗口上方',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.52),
-              ),
+        if (window != null && windows != null)
+          section('WINDOW // 窗口控制', '窗口与显示设置', [
+            SwitchListTile(
+              key: const ValueKey('desktop-mini-on-minimize'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('最小化主窗口时切换桌面悬浮窗'),
+              subtitle: const Text('开启后点击最小化转为桌面悬浮小窗；点击关闭（×）始终彻底退出软件'),
+              value: window.preferences.minimizeToDesktopWidgetOnMinimize,
+              onChanged: windows.setMinimizeToDesktopWidgetOnMinimize,
             ),
-            value: window.preferences.miniWidgetAlwaysOnTop,
-            onChanged: desktop ? windows.setMiniAlwaysOnTop : null,
-          ),
-          if (desktop)
+            SwitchListTile(
+              key: const ValueKey('desktop-mini-always-on-top'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('桌面悬浮窗置顶显示（否则仅贴桌面底层）'),
+              subtitle: Text(
+                '关闭时仅贴于桌面底层（切回桌面可见、绝不遮挡其他软件）；开启后置顶显示在所有窗口上方',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.52),
+                ),
+              ),
+              value: window.preferences.miniWidgetAlwaysOnTop,
+              onChanged: windows.setMiniAlwaysOnTop,
+            ),
             Padding(
               padding: const EdgeInsets.only(top: 4, bottom: 8),
               child: Align(
@@ -390,63 +457,63 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ),
             ),
-          if (!desktop) const Text('窗口控制选项仅在桌面端生效'),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('无边框模式'),
-            subtitle: Text(
-              '隐藏系统标题栏，启用自定义标题栏（全屏时自动隐藏全部窗控）',
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('无边框模式'),
+              subtitle: Text(
+                '隐藏系统标题栏，启用自定义标题栏（全屏时自动隐藏全部窗控）',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.52),
+                ),
+              ),
+              value: window.preferences.borderless,
+              onChanged: windows.setBorderless,
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('全屏模式'),
+              subtitle: Text(
+                'F11 · 全屏时隐藏标题栏与窗口按键，保留切歌与播放控制',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.52),
+                ),
+              ),
+              value: window.preferences.fullScreen,
+              onChanged: windows.setFullScreen,
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('窗口始终置顶'),
+              value: window.preferences.alwaysOnTop,
+              onChanged: windows.setAlwaysOnTop,
+            ),
+            if (window.errorMessage != null)
+              Text(
+                window.errorMessage!,
+                style: const TextStyle(color: Colors.orangeAccent),
+              ),
+          ]),
+        if (desktop)
+          section('SHORTCUTS // 键盘快捷键', '桌面快捷键', [
+            const Text(
+              'Space  播放 / 暂停\n'
+              '← / →  快退 / 快进 5 秒\n'
+              'Ctrl + ← / →  上一首 / 下一首\n'
+              '↑ / ↓  音量 +5% / -5%\n'
+              'M  静音切换\n'
+              'F11  全屏切换\n'
+              'Esc  退出纯净听歌 / 退出全屏\n'
+              '1 / 2 / 3  纯净舞台风格秒切（极简 / 流光 / 黑胶）',
               style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.52),
+                fontSize: 12.5,
+                height: 1.7,
+                fontFamily: 'monospace',
+                color: Color(0xFFD8D6D0),
               ),
             ),
-            value: window.preferences.borderless,
-            onChanged: desktop ? windows.setBorderless : null,
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('全屏模式'),
-            subtitle: Text(
-              'F11 · 全屏时隐藏标题栏与窗口按键，保留切歌与播放控制',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.52),
-              ),
-            ),
-            value: window.preferences.fullScreen,
-            onChanged: desktop ? windows.setFullScreen : null,
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('窗口始终置顶'),
-            value: window.preferences.alwaysOnTop,
-            onChanged: desktop ? windows.setAlwaysOnTop : null,
-          ),
-          if (window.errorMessage != null)
-            Text(
-              window.errorMessage!,
-              style: const TextStyle(color: Colors.orangeAccent),
-            ),
-        ]),
-        section('SHORTCUTS // 键盘快捷键', '桌面快捷键', [
-          const Text(
-            'Space  播放 / 暂停\n'
-            '← / →  快退 / 快进 5 秒\n'
-            'Ctrl + ← / →  上一首 / 下一首\n'
-            '↑ / ↓  音量 +5% / -5%\n'
-            'M  静音切换\n'
-            'F11  全屏切换\n'
-            'Esc  退出纯净听歌 / 退出全屏\n'
-            '1 / 2 / 3  纯净舞台风格秒切（极简 / 流光 / 黑胶）',
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.7,
-              fontFamily: 'monospace',
-              color: Color(0xFFD8D6D0),
-            ),
-          ),
-        ]),
+          ]),
         const SizedBox(height: 16),
       ],
     );

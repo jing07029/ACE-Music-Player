@@ -185,6 +185,8 @@ class FakeAudioPlayerService implements AudioPlayerService {
   final opened = <String>[];
   Duration? sought;
   double volume = 0;
+  bool ducked = false;
+  double get outputVolume => ducked ? volume * 0.25 : volume;
   bool isPlaying = false;
   bool fail = false;
   int stops = 0;
@@ -236,6 +238,12 @@ class FakeAudioPlayerService implements AudioPlayerService {
     await volumeGate;
     volume = value;
     volumes.add(value);
+  }
+
+  @override
+  Future<void> setDucked(bool value) async {
+    ducked = value;
+    volumes.add(volume);
   }
 
   @override

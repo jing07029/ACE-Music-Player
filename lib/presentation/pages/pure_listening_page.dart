@@ -171,6 +171,26 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
       _vinylTurns = playback.position.inMilliseconds / 24000;
     }
 
+    Widget stageGestures(Widget child, {bool dismissible = false}) {
+      if (desktop) return child;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragEnd: (details) {
+          final velocity = details.primaryVelocity ?? 0;
+          if (velocity < -260) player.next();
+          if (velocity > 260) player.previous();
+        },
+        onVerticalDragEnd: dismissible
+            ? (details) {
+                if ((details.primaryVelocity ?? 0) > 260) {
+                  Navigator.of(context).maybePop();
+                }
+              }
+            : null,
+        child: child,
+      );
+    }
+
     Widget lyricView() => SyncedLyricsView(
       document: doc,
       activeIndex: active,
@@ -223,7 +243,9 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                 bottomReserve,
                               ),
                               child: switch (config.style) {
-                                PureStageStyle.zen => const SizedBox.expand(),
+                                PureStageStyle.zen => stageGestures(
+                                  const SizedBox.expand(),
+                                ),
                                 PureStageStyle.stream => Column(
                                   children: [
                                     Expanded(child: lyricView()),
@@ -233,7 +255,10 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                         constraints: const BoxConstraints(
                                           maxWidth: 440,
                                         ),
-                                        child: _trackInfo(playback),
+                                        child: stageGestures(
+                                          _trackInfo(playback),
+                                          dismissible: true,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -245,9 +270,9 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                             Expanded(
                                               flex: 5,
                                               child: Center(
-                                                child: _discShowcase(
-                                                  playback,
-                                                  true,
+                                                child: stageGestures(
+                                                  _discShowcase(playback, true),
+                                                  dismissible: true,
                                                 ),
                                               ),
                                             ),
@@ -260,7 +285,10 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                         )
                                       : Column(
                                           children: [
-                                            _discShowcase(playback, false),
+                                            stageGestures(
+                                              _discShowcase(playback, false),
+                                              dismissible: true,
+                                            ),
                                             Expanded(child: lyricView()),
                                           ],
                                         ),
@@ -281,7 +309,10 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                     horizontal: 12,
                                     vertical: 10,
                                   ),
-                                  child: _trackInfo(playback),
+                                  child: stageGestures(
+                                    _trackInfo(playback),
+                                    dismissible: true,
+                                  ),
                                 ),
                               ),
                             ),
@@ -351,177 +382,183 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                             right: 16,
                             child: _hud(
                               'stage-top-hud',
-                              Wrap(
-                                alignment: WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 8,
-                                runSpacing: 6,
-                                children: [
-                                  InkWell(
-                                    onTap: () => Navigator.of(context).pop(),
-                                    borderRadius: BorderRadius.circular(5),
-                                    hoverColor: Colors.white.withValues(
-                                      alpha: 0.08,
-                                    ),
-                                    child: const Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 7,
+                              stageGestures(
+                                Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    InkWell(
+                                      onTap: () => Navigator.of(context).pop(),
+                                      borderRadius: BorderRadius.circular(5),
+                                      hoverColor: Colors.white.withValues(
+                                        alpha: 0.08,
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          AceIcon(
-                                            AceIconType.back,
-                                            size: 14,
-                                            color: Colors.white,
-                                          ),
-                                          SizedBox(width: 8),
-                                          Text(
-                                            '返回 (Esc)',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w500,
-                                              color: Color(0xFFF6F4EE),
-                                              shadows: _shadows,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 7,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const AceIcon(
+                                              AceIconType.back,
+                                              size: 14,
+                                              color: Colors.white,
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  Wrap(
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 4,
-                                    runSpacing: 4,
-                                    children: [
-                                      for (final style in PureStageStyle.values)
-                                        TextButton(
-                                          key: ValueKey(
-                                            'stage-style-${style.name}',
-                                          ),
-                                          style: TextButton.styleFrom(
-                                            foregroundColor:
-                                                config.style == style
-                                                ? Colors.white
-                                                : Colors.white70,
-                                            backgroundColor: Colors.transparent,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 9,
-                                              vertical: 8,
-                                            ),
-                                            shape:
-                                                const RoundedRectangleBorder(),
-                                          ),
-                                          onPressed: () =>
-                                              settings.setStyle(style),
-                                          child: Container(
-                                            padding: const EdgeInsets.only(
-                                              bottom: 5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              border: Border(
-                                                bottom: BorderSide(
-                                                  width: 1.5,
-                                                  color: config.style == style
-                                                      ? Theme.of(context)
-                                                            .colorScheme
-                                                            .primary
-                                                      : Colors.transparent,
-                                                ),
-                                              ),
-                                            ),
-                                            child: Text(
-                                              style.displayName,
-                                              style: TextStyle(
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              desktop ? '返回 (Esc)' : '返回',
+                                              style: const TextStyle(
                                                 fontSize: 12,
-                                                fontWeight:
-                                                    config.style == style
-                                                    ? FontWeight.w600
-                                                    : FontWeight.w400,
+                                                fontWeight: FontWeight.w500,
+                                                color: Color(0xFFF6F4EE),
                                                 shadows: _shadows,
                                               ),
                                             ),
-                                          ),
+                                          ],
                                         ),
-                                      const SizedBox(width: 4),
-                                      AceIconButton(
-                                        icon: AceIconType.crispWallpaper,
-                                        tooltip: '清晰壁纸',
-                                        active: config.crispWallpaper,
-                                        size: 32,
-                                        iconSize: 15,
-                                        onPressed: () =>
-                                            settings.setCrispWallpaper(
-                                              !config.crispWallpaper,
-                                            ),
                                       ),
-                                      AceIconButton(
-                                        icon: AceIconType.hudToggle,
-                                        tooltip: '自动隐藏控件',
-                                        active: config.autoHideHud,
-                                        size: 32,
-                                        iconSize: 15,
-                                        onPressed: () =>
-                                            settings.setAutoHideHud(
-                                              !config.autoHideHud,
+                                    ),
+                                    Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final style
+                                            in PureStageStyle.values)
+                                          TextButton(
+                                            key: ValueKey(
+                                              'stage-style-${style.name}',
                                             ),
-                                      ),
-                                      if (desktop) ...[
+                                            style: TextButton.styleFrom(
+                                              foregroundColor:
+                                                  config.style == style
+                                                  ? Colors.white
+                                                  : Colors.white70,
+                                              backgroundColor:
+                                                  Colors.transparent,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 9,
+                                                    vertical: 8,
+                                                  ),
+                                              shape:
+                                                  const RoundedRectangleBorder(),
+                                            ),
+                                            onPressed: () =>
+                                                settings.setStyle(style),
+                                            child: Container(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                border: Border(
+                                                  bottom: BorderSide(
+                                                    width: 1.5,
+                                                    color: config.style == style
+                                                        ? Theme.of(context)
+                                                              .colorScheme
+                                                              .primary
+                                                        : Colors.transparent,
+                                                  ),
+                                                ),
+                                              ),
+                                              child: Text(
+                                                style.displayName,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight:
+                                                      config.style == style
+                                                      ? FontWeight.w600
+                                                      : FontWeight.w400,
+                                                  shadows: _shadows,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        const SizedBox(width: 4),
                                         AceIconButton(
-                                          icon: isFullScreen
-                                              ? AceIconType.fullscreenExit
-                                              : AceIconType.fullscreen,
-                                          tooltip: isFullScreen
-                                              ? '退出全屏 (F11)'
-                                              : '全屏 (F11)',
-                                          active: isFullScreen,
+                                          icon: AceIconType.crispWallpaper,
+                                          tooltip: '清晰壁纸',
+                                          active: config.crispWallpaper,
                                           size: 32,
                                           iconSize: 15,
-                                          onPressed: ref
-                                              .read(windowProvider.notifier)
-                                              .toggleFullScreen,
+                                          onPressed: () =>
+                                              settings.setCrispWallpaper(
+                                                !config.crispWallpaper,
+                                              ),
                                         ),
-                                        // Window chrome buttons ONLY in windowed borderless mode,
-                                        // NEVER in fullscreen!
-                                        if (window.preferences.borderless &&
-                                            !isFullScreen) ...[
+                                        AceIconButton(
+                                          icon: AceIconType.hudToggle,
+                                          tooltip: '自动隐藏控件',
+                                          active: config.autoHideHud,
+                                          size: 32,
+                                          iconSize: 15,
+                                          onPressed: () =>
+                                              settings.setAutoHideHud(
+                                                !config.autoHideHud,
+                                              ),
+                                        ),
+                                        if (desktop) ...[
                                           AceIconButton(
-                                            icon: AceIconType.minimize,
-                                            tooltip: '最小化',
+                                            icon: isFullScreen
+                                                ? AceIconType.fullscreenExit
+                                                : AceIconType.fullscreen,
+                                            tooltip: isFullScreen
+                                                ? '退出全屏 (F11)'
+                                                : '全屏 (F11)',
+                                            active: isFullScreen,
                                             size: 32,
-                                            iconSize: 14,
+                                            iconSize: 15,
                                             onPressed: ref
                                                 .read(windowProvider.notifier)
-                                                .minimize,
+                                                .toggleFullScreen,
                                           ),
-                                          AceIconButton(
-                                            icon: window.isMaximized
-                                                ? AceIconType.restore
-                                                : AceIconType.maximize,
-                                            tooltip: '最大化 / 还原',
-                                            size: 32,
-                                            iconSize: 13,
-                                            onPressed: ref
-                                                .read(windowProvider.notifier)
-                                                .toggleMaximize,
-                                          ),
-                                          AceIconButton(
-                                            icon: AceIconType.close,
-                                            tooltip: '关闭',
-                                            size: 32,
-                                            iconSize: 14,
-                                            dangerHover: true,
-                                            onPressed: ref
-                                                .read(windowProvider.notifier)
-                                                .close,
-                                          ),
+                                          // Window chrome buttons ONLY in windowed borderless mode,
+                                          // NEVER in fullscreen!
+                                          if (window.preferences.borderless &&
+                                              !isFullScreen) ...[
+                                            AceIconButton(
+                                              icon: AceIconType.minimize,
+                                              tooltip: '最小化',
+                                              size: 32,
+                                              iconSize: 14,
+                                              onPressed: ref
+                                                  .read(windowProvider.notifier)
+                                                  .minimize,
+                                            ),
+                                            AceIconButton(
+                                              icon: window.isMaximized
+                                                  ? AceIconType.restore
+                                                  : AceIconType.maximize,
+                                              tooltip: '最大化 / 还原',
+                                              size: 32,
+                                              iconSize: 13,
+                                              onPressed: ref
+                                                  .read(windowProvider.notifier)
+                                                  .toggleMaximize,
+                                            ),
+                                            AceIconButton(
+                                              icon: AceIconType.close,
+                                              tooltip: '关闭',
+                                              size: 32,
+                                              iconSize: 14,
+                                              dangerHover: true,
+                                              onPressed: ref
+                                                  .read(windowProvider.notifier)
+                                                  .close,
+                                            ),
+                                          ],
                                         ],
                                       ],
-                                    ],
-                                  ),
-                                ],
+                                    ),
+                                  ],
+                                ),
+                                dismissible: true,
                               ),
                             ),
                           ),

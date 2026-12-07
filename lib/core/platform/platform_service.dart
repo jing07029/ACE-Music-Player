@@ -11,6 +11,8 @@ abstract final class PlatformService {
   static bool get isDesktop =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
+  static bool get isAndroid => Platform.isAndroid;
+
   static bool get isMobile => Platform.isAndroid || Platform.isIOS;
 
   static Future<void> initWindow() async {

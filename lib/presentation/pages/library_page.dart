@@ -2,10 +2,10 @@ import 'playlists_page.dart';
 
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform/local_file_picker.dart';
 import '../../core/utils/duration_formatter.dart';
 import '../../core/utils/library_query.dart';
 import '../../domain/models/library_sort.dart';
@@ -33,10 +33,52 @@ class LibraryPage extends ConsumerWidget {
     final busy = state.isLoading || state.isScanning;
     final accent = Theme.of(context).colorScheme.primary;
 
+    final picker = ref.watch(localFilePickerProvider);
+    final permissions = picker.isAndroid
+        ? ref.watch(androidStoragePermissionsProvider).value
+        : null;
+
+    Future<AndroidStoragePermissionStatus> requestAudio() async {
+      final result = await picker.requestAudioPermissions();
+      if (context.mounted) ref.invalidate(androidStoragePermissionsProvider);
+      return result;
+    }
+
+    Future<void> authorize() async {
+      try {
+        await requestAudio();
+      } catch (error) {
+        if (context.mounted) notifier.reportError(error);
+      }
+    }
+
+    Future<void> quickScan() async {
+      try {
+        final status = permissions ?? await picker.checkStoragePermissions();
+        if (!context.mounted) return;
+        final granted =
+            status.canReadAudio || (await requestAudio()).canReadAudio;
+        if (!granted || !context.mounted) return;
+        final directories = await picker.detectCommonMusicDirectories();
+        if (!context.mounted) return;
+        if (directories.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('未找到可读取的常用目录，请手动选择音乐文件夹。')),
+          );
+          return;
+        }
+        await notifier.addDirectories(directories);
+      } catch (error) {
+        if (context.mounted) notifier.reportError(error);
+      }
+    }
+
     Future<void> pick() async {
       try {
-        final path = await getDirectoryPath();
-        if (path != null && context.mounted) await notifier.addDirectory(path);
+        final path = await picker.pickDirectoryPath();
+        if (!context.mounted) return;
+        if (picker.isAndroid) ref.invalidate(androidStoragePermissionsProvider);
+        if (path != null) await notifier.addDirectory(path);
       } catch (error) {
         if (context.mounted) notifier.reportError(error);
       }
@@ -114,6 +156,28 @@ class LibraryPage extends ConsumerWidget {
                   ),
                 const SizedBox(height: 12),
               ],
+              if (picker.isAndroid)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (permissions?.canReadAudio == false) ...[
+                        const Text('读取本机音乐需要存储权限'),
+                        TextButton(
+                          onPressed: busy ? null : authorize,
+                          child: const Text('授权读取音乐'),
+                        ),
+                      ],
+                      OutlinedButton(
+                        onPressed: busy ? null : quickScan,
+                        child: const Text('快速扫描本机音乐目录'),
+                      ),
+                    ],
+                  ),
+                ),
               if (state.index.tracks.isEmpty) ...[
                 const SizedBox(height: 44),
                 const Center(

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="AceLaunchTheme">
+        <item name="android:windowSplashScreenBackground">@color/ace_launch_background</item>
+    </style>
+</resources>
