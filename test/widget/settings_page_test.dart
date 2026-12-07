@@ -122,10 +122,20 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.f11);
       await tester.pumpAndSettle();
       expect(controller.preferences.fullScreen, true);
+      // Fullscreen hides titlebar window controls AND bottom PlaybackBar completely.
+      expect(
+        find.descendant(
+          of: find.byType(DesktopTitleBar),
+          matching: find.textContaining('ACE // LOSSLESS'),
+        ),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('playback-track-info')), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(controller.preferences.fullScreen, false);
       expect(controller.preferences.borderless, true);
+      expect(find.byKey(const ValueKey('playback-track-info')), findsOneWidget);
       final last = find.text('桌面快捷键');
       await tester.scrollUntilVisible(last, 200, scrollable: scrollable);
       await tester.pumpAndSettle();

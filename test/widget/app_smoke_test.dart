@@ -13,6 +13,7 @@ import 'dart:async';
 
 import 'package:ace_music_player/app.dart';
 import 'package:ace_music_player/domain/models/library_index.dart';
+import 'package:ace_music_player/domain/models/playback_preferences.dart';
 import 'package:ace_music_player/domain/models/library_scan_progress.dart';
 import 'package:ace_music_player/domain/repositories/library_repository.dart';
 import 'package:ace_music_player/presentation/providers/library_provider.dart';
@@ -383,6 +384,39 @@ void main() {
       await tester.tap(find.byTooltip('移除文件夹'));
       await tester.pumpAndSettle();
       expect(find.text('选择音乐文件夹'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Windows semantics guard renders and resumes restored track cleanly',
+    (tester) async {
+      final audio = FakeAudioPlayerService();
+      final settings = FakeSettingsRepository();
+      addTearDown(audio.dispose);
+      final track = sampleTrack(
+        id: 'resume-one',
+        title: '续播测试曲',
+      ).copyWith(coverCachePath: null);
+      settings.preferences = PlaybackPreferences(lastTrackId: 'resume-one');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),
+            audioPlayerServiceProvider.overrideWithValue(audio),
+            settingsRepositoryProvider.overrideWithValue(settings),
+            libraryRepositoryProvider.overrideWithValue(
+              MemoryLibraryRepository(LibraryIndex(tracks: [track])),
+            ),
+          ],
+          child: const AceMusicPlayerApp(excludeWindowsSemantics: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('续播测试曲'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('播放'));
+      await tester.pumpAndSettle();
+      expect(audio.opened, [track.filePath]);
+      expect(audio.isPlaying, true);
       expect(tester.takeException(), isNull);
     },
   );

@@ -2,27 +2,32 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
+/// Restrained Rhine × Folia architectural frosted glass surface:
+/// sharp 6–10px corner radius, crisp 1px structural hairline border,
+/// translucent dark obsidian tint so wallpapers breathe cleanly behind chrome.
 class GlassPanel extends StatelessWidget {
   const GlassPanel({
     required this.child,
-    this.borderRadius = const BorderRadius.all(Radius.circular(20)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
     this.blurSigma = 14,
-    this.tintOpacity = 0.65,
+    this.tintOpacity = 0.56,
     this.highlightBorder = true,
     super.key,
   });
+
   final Widget child;
   final BorderRadius borderRadius;
   final double blurSigma, tintOpacity;
   final bool highlightBorder;
+
   @override
   Widget build(BuildContext context) {
     Widget panel = DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFF101725).withValues(alpha: tintOpacity),
+        color: const Color(0xFF0D1118).withValues(alpha: tintOpacity),
         borderRadius: borderRadius,
         border: highlightBorder
-            ? Border.all(color: Colors.white.withValues(alpha: 0.12))
+            ? Border.all(color: Colors.white.withValues(alpha: 0.11))
             : null,
       ),
       child: Material(type: MaterialType.transparency, child: child),

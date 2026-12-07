@@ -169,6 +169,15 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.f11);
       await tester.pumpAndSettle();
       expect(windows.preferences.fullScreen, true);
+      // Fullscreen must be 100% pure: zero bottom bar and zero min/max/close buttons.
+      expect(find.byKey(const ValueKey('stage-bottom-hud')), findsNothing);
+      expect(find.byTooltip('最小化'), findsNothing);
+      expect(find.byTooltip('最大化 / 还原'), findsNothing);
+      expect(find.byTooltip('关闭'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+      await tester.pumpAndSettle();
+      expect(windows.preferences.fullScreen, false);
+      expect(find.byKey(const ValueKey('stage-bottom-hud')), findsOneWidget);
       await tester.tap(find.byTooltip('清晰壁纸'));
       await tester.pumpAndSettle();
       expect(container.read(pureStageProvider).config.crispWallpaper, false);

@@ -1,6 +1,3 @@
-import 'audio_spectrum_bars.dart';
-import '../providers/audio_effect_provider.dart';
-
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,12 +5,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/utils/duration_formatter.dart';
 import '../../domain/models/playback_mode.dart';
+import '../providers/audio_effect_provider.dart';
 import '../providers/playback_provider.dart';
+import 'ace_icons.dart';
+import 'audio_spectrum_bars.dart';
 import 'glass_panel.dart';
+import 'precision_bar.dart';
 
+/// Rhine-Music-Database inspired architectural playback dock:
+/// full-width razor-thin precision progress track along the top edge,
+/// crisp hairline vector transport controls, high-contrast square play button,
+/// and non-nested interactive regions.
 class PlaybackBar extends ConsumerStatefulWidget {
   const PlaybackBar({super.key, this.onOpenLyrics, this.onOpenPureStage});
+
   final VoidCallback? onOpenLyrics, onOpenPureStage;
+
   @override
   ConsumerState<PlaybackBar> createState() => _PlaybackBarState();
 }
@@ -21,241 +28,384 @@ class PlaybackBar extends ConsumerStatefulWidget {
 class _PlaybackBarState extends ConsumerState<PlaybackBar> {
   double? _dragPosition;
   String? _dragTrackId;
+
+  AceIconType _modeIcon(PlaybackMode mode) => switch (mode) {
+    PlaybackMode.sequence => AceIconType.modeSequence,
+    PlaybackMode.repeatAll => AceIconType.modeRepeatAll,
+    PlaybackMode.repeatOne => AceIconType.modeRepeatOne,
+    PlaybackMode.shuffle => AceIconType.modeShuffle,
+  };
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(playbackProvider);
     final notifier = ref.read(playbackProvider.notifier);
+    final dspEnabled = ref.watch(
+      audioEffectProvider.select((s) => s.config.enabled),
+    );
     final track = state.currentTrack;
+    final accent = Theme.of(context).colorScheme.primary;
     if (_dragTrackId != track?.id) _dragPosition = null;
     final maximum = state.duration.inMilliseconds.clamp(0, 1 << 53).toDouble();
     final position = (_dragPosition ?? state.position.inMilliseconds.toDouble())
         .clamp(0.0, maximum);
-    final fallback = const Icon(Icons.album_outlined, size: 36);
-    final info = Tooltip(
-      message: '纯净听歌模式',
-      child: InkWell(
-        key: const ValueKey('playback-track-info'),
-        onTap: widget.onOpenPureStage ?? widget.onOpenLyrics,
-        mouseCursor: SystemMouseCursors.click,
-        borderRadius: BorderRadius.circular(10),
-        child: Row(
-          children: [
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black38,
-                    blurRadius: 12,
-                    offset: Offset(0, 3),
-                  ),
-                ],
-              ),
-              width: 40,
-              height: 40,
-              child: track?.coverCachePath == null
-                  ? fallback
-                  : ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.file(
-                        File(track!.coverCachePath!),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, error, stack) => fallback,
-                      ),
-                    ),
+
+    Widget coverWidget() {
+      const fallback = ColoredBox(
+        color: Color(0xFF161C27),
+        child: Center(
+          child: AceIcon(AceIconType.disc, size: 22, color: Colors.white38),
+        ),
+      );
+      return Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.40),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    track?.title ?? '暂无播放曲目',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (track != null)
-                    Text(
-                      track.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white60,
-                        fontSize: 12,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (state.isPlaying)
-              AudioSpectrumBars(
-                isPlaying: true,
-                positionMs: state.position.inMilliseconds,
-                seedKey: track?.id ?? '',
-                barCount: 5,
-                height: 14,
-              ),
-            if (ref.watch(audioEffectProvider).config.enabled)
-              const Padding(
-                padding: EdgeInsets.only(left: 6),
-                child: Text('DSP', style: TextStyle(fontSize: 10)),
-              ),
-            IconButton(
-              tooltip: '纯净听歌模式',
-              onPressed: widget.onOpenPureStage,
-              icon: const Icon(Icons.headphones_outlined),
-            ),
-            if (track != null)
-              Container(
-                margin: const EdgeInsets.only(left: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary
-                      .withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary
-                        .withValues(alpha: 0.25),
-                  ),
-                ),
-                child: Text(
-                  track.format.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
           ],
         ),
-      ),
-    );
-    final controls = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: state.mode.displayName,
-          onPressed: notifier.cycleMode,
-          icon: Icon(switch (state.mode) {
-            PlaybackMode.sequence => Icons.trending_flat,
-            PlaybackMode.repeatAll => Icons.repeat,
-            PlaybackMode.repeatOne => Icons.repeat_one,
-            PlaybackMode.shuffle => Icons.shuffle,
-          }),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: track?.coverCachePath == null
+              ? fallback
+              : Image.file(
+                  File(track!.coverCachePath!),
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => fallback,
+                ),
         ),
-        IconButton(
-          tooltip: '上一首',
-          onPressed: track == null ? null : notifier.previous,
-          icon: const Icon(Icons.skip_previous),
-        ),
-        IconButton.filled(
-          tooltip: state.isPlaying ? '暂停' : '播放',
-          onPressed: notifier.togglePlayPause,
-          icon: Icon(state.isPlaying ? Icons.pause : Icons.play_arrow),
-        ),
-        IconButton(
-          tooltip: '下一首',
-          onPressed: track == null ? null : notifier.next,
-          icon: const Icon(Icons.skip_next),
-        ),
-      ],
-    );
-    final progress = Row(
-      children: [
-        Text(
-          formatDuration(position.toInt()),
-          style: const TextStyle(
-            fontSize: 11,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
-        Expanded(
-          child: Slider(
-            key: const ValueKey('playback-progress'),
-            value: position,
-            max: maximum > 0 ? maximum : 1,
-            onChanged: track == null || maximum <= 0
-                ? null
-                : (value) => setState(() {
-                    _dragTrackId = track.id;
-                    _dragPosition = value;
-                  }),
-            onChangeEnd: (value) {
-              notifier.seek(Duration(milliseconds: value.round()));
-              setState(() => _dragPosition = null);
-            },
-          ),
-        ),
-        Text(
-          formatDuration(maximum.toInt()),
-          style: const TextStyle(
-            fontSize: 11,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    );
-    return GlassPanel(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 800;
-            return Column(
-              mainAxisSize: MainAxisSize.min,
+      );
+    }
+
+    // Track info area — kept strictly non-nested (sibling to Pure Stage button)
+    // to keep hit-testing and semantics clean.
+    final trackInfo = Expanded(
+      child: Tooltip(
+        message: '进入纯净听歌模式',
+        child: InkWell(
+          key: const ValueKey('playback-track-info'),
+          onTap: widget.onOpenPureStage ?? widget.onOpenLyrics,
+          mouseCursor: SystemMouseCursors.click,
+          borderRadius: BorderRadius.circular(5),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+            child: Row(
               children: [
-                if (wide)
-                  Row(
+                coverWidget(),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(child: info),
-                      const SizedBox(width: 16),
-                      controls,
-                      const SizedBox(width: 16),
-                      SizedBox(
-                        width: 170,
-                        child: Row(
-                          children: [
-                            IconButton(
-                              tooltip: state.isMuted ? '取消静音' : '静音',
-                              onPressed: notifier.toggleMute,
-                              icon: Icon(
-                                state.isMuted || state.volume == 0
-                                    ? Icons.volume_off
-                                    : Icons.volume_up,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'NOW PLAYING',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontFamily: 'monospace',
+                                letterSpacing: 1.2,
+                                color: accent.withValues(alpha: 0.85),
                               ),
                             ),
-                            Expanded(
-                              child: Slider(
-                                key: const ValueKey('playback-volume'),
-                                value: state.isMuted ? 0 : state.volume,
-                                onChanged: notifier.setVolume,
+                          ),
+                          if (track != null) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: accent.withValues(alpha: 0.45),
+                                ),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                              child: Text(
+                                track.format.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  fontFamily: 'monospace',
+                                  color: accent,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
+                          if (dspEnabled) ...[
+                            const SizedBox(width: 5),
+                            Text(
+                              'DSP',
+                              style: TextStyle(
+                                fontSize: 8.5,
+                                fontFamily: 'monospace',
+                                letterSpacing: 0.8,
+                                color: Colors.white.withValues(alpha: 0.65),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        track?.title ?? '暂无播放曲目',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFF4F2EC),
                         ),
                       ),
+                      if (track != null)
+                        Text(
+                          track.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.55),
+                            fontSize: 11.5,
+                          ),
+                        ),
                     ],
-                  )
-                else ...[
-                  info,
-                  controls,
-                ],
-                progress,
-                if (state.errorMessage != null)
-                  Text(
-                    state.errorMessage!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.orangeAccent,
-                      fontSize: 12,
-                    ),
                   ),
+                ),
+                if (state.isPlaying) ...[
+                  const SizedBox(width: 8),
+                  AudioSpectrumBars(
+                    isPlaying: true,
+                    positionMs: state.position.inMilliseconds,
+                    seedKey: track?.id ?? '',
+                    barCount: 5,
+                    height: 14,
+                  ),
+                ],
               ],
-            );
-          },
+            ),
+          ),
         ),
+      ),
+    );
+
+    final transport = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          formatDuration(position.toInt()),
+          style: TextStyle(
+            fontSize: 11,
+            fontFamily: 'monospace',
+            color: Colors.white.withValues(alpha: 0.65),
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(width: 14),
+        AceIconButton(
+          icon: AceIconType.prevTrack,
+          tooltip: '上一首',
+          size: 32,
+          iconSize: 16,
+          onPressed: track == null ? null : notifier.previous,
+        ),
+        const SizedBox(width: 8),
+        AceIconButton(
+          icon: state.isPlaying ? AceIconType.pause : AceIconType.play,
+          tooltip: state.isPlaying ? '暂停' : '播放',
+          size: 36,
+          iconSize: 16,
+          primaryFilled: true,
+          onPressed: notifier.togglePlayPause,
+        ),
+        const SizedBox(width: 8),
+        AceIconButton(
+          icon: AceIconType.nextTrack,
+          tooltip: '下一首',
+          size: 32,
+          iconSize: 16,
+          onPressed: track == null ? null : notifier.next,
+        ),
+        const SizedBox(width: 14),
+        Text(
+          formatDuration(maximum.toInt()),
+          style: TextStyle(
+            fontSize: 11,
+            fontFamily: 'monospace',
+            color: Colors.white.withValues(alpha: 0.45),
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+
+    final modeAndStage = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AceIconButton(
+          icon: AceIconType.pureStage,
+          tooltip: '纯净听歌模式',
+          size: 32,
+          iconSize: 16,
+          onPressed: widget.onOpenPureStage,
+        ),
+        const SizedBox(width: 4),
+        AceIconButton(
+          icon: _modeIcon(state.mode),
+          tooltip: state.mode.displayName,
+          size: 32,
+          iconSize: 16,
+          active:
+              state.mode == PlaybackMode.shuffle ||
+              state.mode == PlaybackMode.repeatOne,
+          onPressed: notifier.cycleMode,
+        ),
+      ],
+    );
+
+    final volumeControl = SizedBox(
+      width: 148,
+      child: Row(
+        children: [
+          AceIconButton(
+            icon: state.isMuted || state.volume == 0
+                ? AceIconType.volumeMuted
+                : AceIconType.volumeHigh,
+            tooltip: state.isMuted ? '取消静音' : '静音',
+            size: 30,
+            iconSize: 15,
+            onPressed: notifier.toggleMute,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'OUTPUT / 输出',
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    fontFamily: 'monospace',
+                    letterSpacing: 1.0,
+                    color: Colors.white.withValues(alpha: 0.38),
+                  ),
+                ),
+                PrecisionBar(
+                  key: const ValueKey('playback-volume'),
+                  value: state.isMuted ? 0 : state.volume,
+                  height: 14,
+                  trackHeight: 2,
+                  hoverTrackHeight: 3.5,
+                  showNeedle: false,
+                  onChanged: notifier.setVolume,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return GlassPanel(
+      borderRadius: const BorderRadius.all(Radius.circular(8)),
+      blurSigma: 16,
+      tintOpacity: 0.68,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 800;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Signature Rhine × Folia full-bleed hairline progress bar along top edge
+              PrecisionBar(
+                key: const ValueKey('playback-progress'),
+                value: position,
+                max: maximum > 0 ? maximum : 1,
+                height: 10,
+                trackHeight: 2.0,
+                hoverTrackHeight: 4.5,
+                onChangeStart: track == null || maximum <= 0
+                    ? null
+                    : (v) => setState(() {
+                        _dragTrackId = track.id;
+                        _dragPosition = v;
+                      }),
+                onChanged: track == null || maximum <= 0
+                    ? null
+                    : (v) => setState(() {
+                        _dragTrackId = track.id;
+                        _dragPosition = v;
+                      }),
+                onChangeEnd: (v) {
+                  notifier.seek(Duration(milliseconds: v.round()));
+                  setState(() => _dragPosition = null);
+                },
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(14, 4, 14, wide ? 10 : 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (wide)
+                      Row(
+                        children: [
+                          trackInfo,
+                          const SizedBox(width: 16),
+                          transport,
+                          const SizedBox(width: 18),
+                          modeAndStage,
+                          const SizedBox(width: 14),
+                          Container(
+                            width: 1,
+                            height: 22,
+                            color: Colors.white.withValues(alpha: 0.10),
+                          ),
+                          const SizedBox(width: 12),
+                          volumeControl,
+                        ],
+                      )
+                    else ...[
+                      Row(
+                        children: [
+                          trackInfo,
+                          const SizedBox(width: 6),
+                          modeAndStage,
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      transport,
+                    ],
+                    if (state.errorMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          state.errorMessage!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.orangeAccent,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

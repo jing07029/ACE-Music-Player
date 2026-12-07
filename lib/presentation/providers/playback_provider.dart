@@ -208,8 +208,11 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> _open(PlaybackQueue queue) async {
     final track = queue.currentTrack;
     if (track == null) return;
+    final wasOpened = _opened;
     _opened = false;
-    await _audio.stop();
+    if (wasOpened) {
+      await _audio.stop();
+    }
     if (!ref.mounted) return;
     state = state.copyWith(
       queue: queue,
