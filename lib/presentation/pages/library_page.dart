@@ -123,6 +123,7 @@ class LibraryPage extends ConsumerWidget {
     }
 
     return CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(
           padding: const EdgeInsets.symmetric(vertical: 14),
@@ -826,6 +827,7 @@ class _LibrarySearchState extends State<_LibrarySearch> {
     return TextField(
       key: const ValueKey('library-search-input'),
       controller: _controller,
+      textInputAction: TextInputAction.search,
       onChanged: widget.onChanged,
       style: const TextStyle(fontSize: 13, color: Color(0xFFF0EEE8)),
       decoration: InputDecoration(
