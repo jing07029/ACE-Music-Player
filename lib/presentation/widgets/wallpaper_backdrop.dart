@@ -43,6 +43,16 @@ class WallpaperBackdrop extends ConsumerWidget {
         ),
       ),
     );
+    final crisp =
+        pureStageMode &&
+        crispWallpaper &&
+        config.mode == WallpaperMode.customImage;
+    final blur = crisp ? 0.0 : config.blurSigma;
+    final cacheWidth = switch (config.mode) {
+      WallpaperMode.currentCoverBlur => 512,
+      WallpaperMode.customImage => crisp ? 2560 : (blur > 0.1 ? 1280 : 1920),
+      WallpaperMode.defaultGradient => null,
+    };
     Widget base = AnimatedSwitcher(
       duration: const Duration(milliseconds: 500),
       layoutBuilder: (current, previous) =>
@@ -54,17 +64,13 @@ class WallpaperBackdrop extends ConsumerWidget {
             )
           : Image.file(
               File(path),
+              cacheWidth: cacheWidth,
               key: ValueKey(path),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               errorBuilder: (_, error, stack) => gradient(),
             ),
     );
-    final crisp =
-        pureStageMode &&
-        crispWallpaper &&
-        config.mode == WallpaperMode.customImage;
-    final blur = crisp ? 0.0 : config.blurSigma;
     final scrim = config.scrimOpacity * (pureStageMode ? 0.65 : 1);
     if (blur > 0.1) {
       base = ImageFiltered(

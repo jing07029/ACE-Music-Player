@@ -41,7 +41,9 @@ class _DesktopMiniWidgetState extends ConsumerState<DesktopMiniWidget> {
     final windows = ref.read(windowProvider.notifier);
     final track = state.currentTrack;
     final coverPath = track?.coverCachePath;
-    final cover = coverPath == null ? null : FileImage(File(coverPath));
+    final cover = coverPath == null
+        ? null
+        : ResizeImage(FileImage(File(coverPath)), width: 128);
     final position = state.position.inMilliseconds;
     final duration = state.duration.inMilliseconds;
     final accent = Theme.of(context).colorScheme.primary;

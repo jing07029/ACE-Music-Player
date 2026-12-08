@@ -215,6 +215,8 @@ class RhineDiscCase extends StatelessWidget {
                                   if (coverPath != null)
                                     Image.file(
                                       File(coverPath),
+                                      cacheWidth: 512,
+                                      cacheHeight: 512,
                                       fit: BoxFit.cover,
                                       gaplessPlayback: true,
                                       errorBuilder: (_, _, _) =>

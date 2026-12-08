@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/utils/duration_formatter.dart';
 import '../../domain/models/playback_mode.dart';
 import '../../domain/models/pure_stage_config.dart';
+import '../../domain/models/track.dart';
 import '../providers/audio_effect_provider.dart';
 import '../providers/lyric_provider.dart';
 import '../providers/playback_provider.dart';
@@ -22,6 +22,16 @@ import '../widgets/rhine_disc_case.dart';
 import '../widgets/synced_lyrics_view.dart';
 import '../widgets/volume_control.dart';
 import '../widgets/wallpaper_backdrop.dart';
+
+typedef _StagePlayback = ({
+  Track? currentTrack,
+  bool isPlaying,
+  Duration duration,
+  PlaybackMode mode,
+  double volume,
+  bool isMuted,
+  String? errorMessage,
+});
 
 class PureListeningPage extends ConsumerStatefulWidget {
   const PureListeningPage({super.key});
@@ -38,9 +48,13 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
   String? _dragTrackId;
   double _vinylTurns = 0;
 
+  static double? _playingTurns(PlaybackState state) =>
+      state.isPlaying ? state.position.inMilliseconds / 24000 : null;
+
   @override
   void initState() {
     super.initState();
+    _vinylTurns = _playingTurns(ref.read(playbackProvider)) ?? 0;
     _armTimer();
   }
 
@@ -84,70 +98,6 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
     PlaybackMode.shuffle => AceIconType.modeShuffle,
   };
 
-  Map<ShortcutActivator, VoidCallback> _shortcuts(bool desktop) {
-    final player = ref.read(playbackProvider.notifier);
-    void act(VoidCallback action) {
-      _wake();
-      action();
-    }
-
-    return {
-      const SingleActivator(LogicalKeyboardKey.escape): () =>
-          Navigator.of(context).pop(),
-      for (var i = 0; i < 3; i++)
-        SingleActivator(
-          [
-            LogicalKeyboardKey.digit1,
-            LogicalKeyboardKey.digit2,
-            LogicalKeyboardKey.digit3,
-          ][i],
-        ): () => act(() {
-          ref
-              .read(pureStageProvider.notifier)
-              .setStyle(PureStageStyle.values[i]);
-        }),
-      if (desktop) ...{
-        const SingleActivator(LogicalKeyboardKey.space): () =>
-            act(player.togglePlayPause),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => act(() {
-          player.seek(
-            ref.read(playbackProvider).position - const Duration(seconds: 5),
-          );
-        }),
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () => act(() {
-          player.seek(
-            ref.read(playbackProvider).position + const Duration(seconds: 5),
-          );
-        }),
-        const SingleActivator(
-          LogicalKeyboardKey.arrowLeft,
-          control: true,
-        ): () =>
-            act(player.previous),
-        const SingleActivator(
-          LogicalKeyboardKey.arrowRight,
-          control: true,
-        ): () =>
-            act(player.next),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () => act(() {
-          if (!ref.read(audioEffectProvider).isVolumeLocked) {
-            player.adjustVolume(0.05);
-          }
-        }),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () => act(() {
-          if (!ref.read(audioEffectProvider).isVolumeLocked) {
-            player.adjustVolume(-0.05);
-          }
-        }),
-        const SingleActivator(LogicalKeyboardKey.keyM): () =>
-            act(player.toggleMute),
-        const SingleActivator(LogicalKeyboardKey.f11): () => act(() {
-          ref.read(windowProvider.notifier).toggleFullScreen();
-        }),
-      },
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final stage = ref.watch(pureStageProvider);
@@ -156,7 +106,22 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
       pureStageProvider.select((s) => s.config.autoHideHud),
       (_, _) => _wake(),
     );
-    final playback = ref.watch(playbackProvider);
+    final playback = ref.watch(
+      playbackProvider.select(
+        (s) => (
+          currentTrack: s.currentTrack,
+          isPlaying: s.isPlaying,
+          duration: s.duration,
+          mode: s.mode,
+          volume: s.volume,
+          isMuted: s.isMuted,
+          errorMessage: s.errorMessage,
+        ),
+      ),
+    );
+    ref.listen(playbackProvider.select(_playingTurns), (_, turns) {
+      if (turns != null) _vinylTurns = turns;
+    });
     final lyrics = ref.watch(lyricProvider);
     final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
     final window = ref.watch(windowProvider);
@@ -164,12 +129,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
     final player = ref.read(playbackProvider.notifier);
     final settings = ref.read(pureStageProvider.notifier);
     final doc = lyrics.document;
-    final active =
-        doc?.activeLineIndexAt(playback.position.inMilliseconds) ?? -1;
     if (_dragTrackId != playback.currentTrack?.id) _dragPosition = null;
-    if (playback.isPlaying) {
-      _vinylTurns = playback.position.inMilliseconds / 24000;
-    }
 
     Widget stageGestures(Widget child, {bool dismissible = false}) {
       if (desktop) return child;
@@ -191,136 +151,142 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
       );
     }
 
-    Widget lyricView() => SyncedLyricsView(
-      document: doc,
-      activeIndex: active,
-      isLoading: lyrics.isLoading,
-      onSeekLine: player.seek,
-      pureStageStyle: true,
-      transparentMode: true,
+    int watchActiveIndex(WidgetRef ref) => ref.watch(
+      playbackProvider.select(
+        (s) => doc?.activeLineIndexAt(s.position.inMilliseconds) ?? -1,
+      ),
     );
 
-    final line = active >= 0 ? doc!.lines[active] : null;
+    Widget lyricView() => Consumer(
+      builder: (context, ref, _) => SyncedLyricsView(
+        document: doc,
+        activeIndex: watchActiveIndex(ref),
+        isLoading: lyrics.isLoading,
+        onSeekLine: player.seek,
+        pureStageStyle: true,
+        transparentMode: true,
+      ),
+    );
+
     const bottomReserve = 144.0;
 
-    return CallbackShortcuts(
-      bindings: _shortcuts(desktop),
-      child: Focus(
-        autofocus: true,
-        child: MouseRegion(
-          onHover: (_) => _wake(),
-          child: Listener(
-            onPointerDown: (e) {
-              _pointers.add(e.pointer);
-              _wake();
-            },
-            onPointerUp: (e) {
-              _pointers.remove(e.pointer);
-              _wake();
-            },
-            onPointerCancel: (e) {
-              _pointers.remove(e.pointer);
-              setState(() => _dragPosition = null);
-              _wake();
-            },
-            child: Scaffold(
-              backgroundColor: Colors.transparent,
-              body: WallpaperBackdrop(
-                pureStageMode: true,
-                crispWallpaper: config.crispWallpaper,
-                child: SafeArea(
-                  child: LayoutBuilder(
-                    builder: (context, bounds) {
-                      final wide = bounds.maxWidth >= 820;
-                      return Stack(
-                        children: [
-                          Positioned.fill(
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                wide ? 52 : 16,
-                                isFullScreen ? 68 : 96,
-                                wide ? 52 : 16,
-                                bottomReserve,
-                              ),
-                              child: switch (config.style) {
-                                PureStageStyle.zen => stageGestures(
-                                  const SizedBox.expand(),
-                                ),
-                                PureStageStyle.stream => Column(
-                                  children: [
-                                    Expanded(child: lyricView()),
-                                    const SizedBox(height: 8),
-                                    Center(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(
-                                          maxWidth: 440,
-                                        ),
-                                        child: stageGestures(
-                                          _trackInfo(playback),
-                                          dismissible: true,
-                                        ),
-                                      ),
+    return MouseRegion(
+      onHover: (_) => _wake(),
+      child: Listener(
+        onPointerDown: (e) {
+          _pointers.add(e.pointer);
+          _wake();
+        },
+        onPointerUp: (e) {
+          _pointers.remove(e.pointer);
+          _wake();
+        },
+        onPointerCancel: (e) {
+          _pointers.remove(e.pointer);
+          setState(() => _dragPosition = null);
+          _wake();
+        },
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: WallpaperBackdrop(
+            pureStageMode: true,
+            crispWallpaper: config.crispWallpaper,
+            child: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  final wide = bounds.maxWidth >= 820;
+                  return Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            wide ? 52 : 16,
+                            isFullScreen ? 68 : 96,
+                            wide ? 52 : 16,
+                            bottomReserve,
+                          ),
+                          child: switch (config.style) {
+                            PureStageStyle.zen => stageGestures(
+                              const SizedBox.expand(),
+                            ),
+                            PureStageStyle.stream => Column(
+                              children: [
+                                Expanded(child: lyricView()),
+                                const SizedBox(height: 8),
+                                Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 440,
                                     ),
-                                  ],
+                                    child: stageGestures(
+                                      _trackInfo(playback),
+                                      dismissible: true,
+                                    ),
+                                  ),
                                 ),
-                                PureStageStyle.vinylCard =>
-                                  wide
-                                      ? Row(
-                                          children: [
-                                            Expanded(
-                                              flex: 5,
-                                              child: Center(
-                                                child: stageGestures(
-                                                  _discShowcase(playback, true),
-                                                  dismissible: true,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 44),
-                                            Expanded(
-                                              flex: 6,
-                                              child: lyricView(),
-                                            ),
-                                          ],
-                                        )
-                                      : Column(
-                                          children: [
-                                            stageGestures(
-                                              _discShowcase(playback, false),
+                              ],
+                            ),
+                            PureStageStyle.vinylCard =>
+                              wide
+                                  ? Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 5,
+                                          child: Center(
+                                            child: stageGestures(
+                                              _discShowcase(playback, true),
                                               dismissible: true,
                                             ),
-                                            Expanded(child: lyricView()),
-                                          ],
+                                          ),
                                         ),
-                              },
-                            ),
-                          ),
-                          if (config.style == PureStageStyle.zen) ...[
-                            Positioned(
-                              left: 24,
-                              bottom: 196,
-                              width: math.min(350, bounds.maxWidth - 48),
-                              child: GlassPanel(
-                                blurSigma: 8,
-                                tintOpacity: 0.24,
-                                borderRadius: BorderRadius.circular(6),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  child: stageGestures(
-                                    _trackInfo(playback),
-                                    dismissible: true,
-                                  ),
-                                ),
+                                        const SizedBox(width: 44),
+                                        Expanded(flex: 6, child: lyricView()),
+                                      ],
+                                    )
+                                  : Column(
+                                      children: [
+                                        stageGestures(
+                                          _discShowcase(playback, false),
+                                          dismissible: true,
+                                        ),
+                                        Expanded(child: lyricView()),
+                                      ],
+                                    ),
+                          },
+                        ),
+                      ),
+                      if (config.style == PureStageStyle.zen) ...[
+                        Positioned(
+                          left: 24,
+                          bottom: 196,
+                          width: math.min(350, bounds.maxWidth - 48),
+                          child: GlassPanel(
+                            blurSigma: 8,
+                            tintOpacity: 0.24,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              child: stageGestures(
+                                _trackInfo(playback),
+                                dismissible: true,
                               ),
                             ),
-                            Positioned(
-                              left: 28,
-                              right: 28,
-                              bottom: 132,
-                              child: AnimatedSwitcher(
+                          ),
+                        ),
+                        Positioned(
+                          left: 28,
+                          right: 28,
+                          bottom: 132,
+                          child: Consumer(
+                            builder: (context, ref, _) {
+                              final active = watchActiveIndex(ref);
+                              final line = active >= 0
+                                  ? doc!.lines[active]
+                                  : null;
+                              return AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 280),
                                 transitionBuilder: (child, animation) =>
                                     FadeTransition(
@@ -372,238 +338,226 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                                       ),
                                   ],
                                 ),
-                              ),
-                            ),
-                          ],
-                          // Top auto-hiding minimal HUD (ZERO min/max/close buttons in fullscreen!)
-                          Positioned(
-                            top: 12,
-                            left: 16,
-                            right: 16,
-                            child: _hud(
-                              'stage-top-hud',
-                              stageGestures(
-                                Wrap(
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    InkWell(
-                                      onTap: () => Navigator.of(context).pop(),
-                                      borderRadius: BorderRadius.circular(5),
-                                      hoverColor: Colors.white.withValues(
-                                        alpha: 0.08,
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 7,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const AceIcon(
-                                              AceIconType.back,
-                                              size: 14,
-                                              color: Colors.white,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              desktop ? '返回 (Esc)' : '返回',
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w500,
-                                                color: Color(0xFFF6F4EE),
-                                                shadows: _shadows,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                      // Top auto-hiding minimal HUD (ZERO min/max/close buttons in fullscreen!)
+                      Positioned(
+                        top: 12,
+                        left: 16,
+                        right: 16,
+                        child: _hud(
+                          'stage-top-hud',
+                          stageGestures(
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                InkWell(
+                                  onTap: () => Navigator.of(context).pop(),
+                                  borderRadius: BorderRadius.circular(5),
+                                  hoverColor: Colors.white.withValues(
+                                    alpha: 0.08,
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 7,
                                     ),
-                                    Wrap(
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      spacing: 4,
-                                      runSpacing: 4,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        for (final style
-                                            in PureStageStyle.values)
-                                          TextButton(
-                                            key: ValueKey(
-                                              'stage-style-${style.name}',
-                                            ),
-                                            style: TextButton.styleFrom(
-                                              foregroundColor:
-                                                  config.style == style
-                                                  ? Colors.white
-                                                  : Colors.white70,
-                                              backgroundColor:
-                                                  Colors.transparent,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 9,
-                                                    vertical: 8,
-                                                  ),
-                                              shape:
-                                                  const RoundedRectangleBorder(),
-                                            ),
-                                            onPressed: () =>
-                                                settings.setStyle(style),
-                                            child: Container(
-                                              padding: const EdgeInsets.only(
-                                                bottom: 5,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                border: Border(
-                                                  bottom: BorderSide(
-                                                    width: 1.5,
-                                                    color: config.style == style
-                                                        ? Theme.of(context)
-                                                              .colorScheme
-                                                              .primary
-                                                        : Colors.transparent,
-                                                  ),
-                                                ),
-                                              ),
-                                              child: Text(
-                                                style.displayName,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight:
-                                                      config.style == style
-                                                      ? FontWeight.w600
-                                                      : FontWeight.w400,
-                                                  shadows: _shadows,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        const SizedBox(width: 4),
-                                        AceIconButton(
-                                          icon: AceIconType.crispWallpaper,
-                                          tooltip: '清晰壁纸',
-                                          active: config.crispWallpaper,
-                                          size: 32,
-                                          iconSize: 15,
-                                          onPressed: () =>
-                                              settings.setCrispWallpaper(
-                                                !config.crispWallpaper,
-                                              ),
+                                        const AceIcon(
+                                          AceIconType.back,
+                                          size: 14,
+                                          color: Colors.white,
                                         ),
-                                        AceIconButton(
-                                          icon: AceIconType.hudToggle,
-                                          tooltip: '自动隐藏控件',
-                                          active: config.autoHideHud,
-                                          size: 32,
-                                          iconSize: 15,
-                                          onPressed: () =>
-                                              settings.setAutoHideHud(
-                                                !config.autoHideHud,
-                                              ),
-                                        ),
-                                        if (desktop) ...[
-                                          AceIconButton(
-                                            icon: isFullScreen
-                                                ? AceIconType.fullscreenExit
-                                                : AceIconType.fullscreen,
-                                            tooltip: isFullScreen
-                                                ? '退出全屏 (F11)'
-                                                : '全屏 (F11)',
-                                            active: isFullScreen,
-                                            size: 32,
-                                            iconSize: 15,
-                                            onPressed: ref
-                                                .read(windowProvider.notifier)
-                                                .toggleFullScreen,
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '返回',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                            color: Color(0xFFF6F4EE),
+                                            shadows: _shadows,
                                           ),
-                                          // Window chrome buttons ONLY in windowed borderless mode,
-                                          // NEVER in fullscreen!
-                                          if (window.preferences.borderless &&
-                                              !isFullScreen) ...[
-                                            AceIconButton(
-                                              icon: AceIconType.minimize,
-                                              tooltip: '最小化',
-                                              size: 32,
-                                              iconSize: 14,
-                                              onPressed: ref
-                                                  .read(windowProvider.notifier)
-                                                  .minimize,
-                                            ),
-                                            AceIconButton(
-                                              icon: window.isMaximized
-                                                  ? AceIconType.restore
-                                                  : AceIconType.maximize,
-                                              tooltip: '最大化 / 还原',
-                                              size: 32,
-                                              iconSize: 13,
-                                              onPressed: ref
-                                                  .read(windowProvider.notifier)
-                                                  .toggleMaximize,
-                                            ),
-                                            AceIconButton(
-                                              icon: AceIconType.close,
-                                              tooltip: '关闭',
-                                              size: 32,
-                                              iconSize: 14,
-                                              dangerHover: true,
-                                              onPressed: ref
-                                                  .read(windowProvider.notifier)
-                                                  .close,
-                                            ),
-                                          ],
-                                        ],
+                                        ),
                                       ],
                                     ),
+                                  ),
+                                ),
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 4,
+                                  runSpacing: 4,
+                                  children: [
+                                    for (final style in PureStageStyle.values)
+                                      TextButton(
+                                        key: ValueKey(
+                                          'stage-style-${style.name}',
+                                        ),
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: config.style == style
+                                              ? Colors.white
+                                              : Colors.white70,
+                                          backgroundColor: Colors.transparent,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 8,
+                                          ),
+                                          shape: const RoundedRectangleBorder(),
+                                        ),
+                                        onPressed: () =>
+                                            settings.setStyle(style),
+                                        child: Container(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              bottom: BorderSide(
+                                                width: 1.5,
+                                                color: config.style == style
+                                                    ? Theme.of(context)
+                                                          .colorScheme
+                                                          .primary
+                                                    : Colors.transparent,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            style.displayName,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: config.style == style
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                              shadows: _shadows,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(width: 4),
+                                    AceIconButton(
+                                      icon: AceIconType.crispWallpaper,
+                                      tooltip: '清晰壁纸',
+                                      active: config.crispWallpaper,
+                                      size: 32,
+                                      iconSize: 15,
+                                      onPressed: () =>
+                                          settings.setCrispWallpaper(
+                                            !config.crispWallpaper,
+                                          ),
+                                    ),
+                                    AceIconButton(
+                                      icon: AceIconType.hudToggle,
+                                      tooltip: '自动隐藏控件',
+                                      active: config.autoHideHud,
+                                      size: 32,
+                                      iconSize: 15,
+                                      onPressed: () => settings.setAutoHideHud(
+                                        !config.autoHideHud,
+                                      ),
+                                    ),
+                                    if (desktop) ...[
+                                      AceIconButton(
+                                        icon: isFullScreen
+                                            ? AceIconType.fullscreenExit
+                                            : AceIconType.fullscreen,
+                                        tooltip: isFullScreen ? '退出全屏' : '全屏',
+                                        active: isFullScreen,
+                                        size: 32,
+                                        iconSize: 15,
+                                        onPressed: ref
+                                            .read(windowProvider.notifier)
+                                            .toggleFullScreen,
+                                      ),
+                                      // Window chrome buttons ONLY in windowed borderless mode,
+                                      // NEVER in fullscreen!
+                                      if (window.preferences.borderless &&
+                                          !isFullScreen) ...[
+                                        AceIconButton(
+                                          icon: AceIconType.minimize,
+                                          tooltip: '最小化',
+                                          size: 32,
+                                          iconSize: 14,
+                                          onPressed: ref
+                                              .read(windowProvider.notifier)
+                                              .minimize,
+                                        ),
+                                        AceIconButton(
+                                          icon: window.isMaximized
+                                              ? AceIconType.restore
+                                              : AceIconType.maximize,
+                                          tooltip: '最大化 / 还原',
+                                          size: 32,
+                                          iconSize: 13,
+                                          onPressed: ref
+                                              .read(windowProvider.notifier)
+                                              .toggleMaximize,
+                                        ),
+                                        AceIconButton(
+                                          icon: AceIconType.close,
+                                          tooltip: '关闭',
+                                          size: 32,
+                                          iconSize: 14,
+                                          dangerHover: true,
+                                          onPressed: ref
+                                              .read(windowProvider.notifier)
+                                              .close,
+                                        ),
+                                      ],
+                                    ],
                                   ],
                                 ),
-                                dismissible: true,
-                              ),
+                              ],
+                            ),
+                            dismissible: true,
+                          ),
+                        ),
+                      ),
+                      // Transport controls remain available in fullscreen.
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 16,
+                        child: _hud(
+                          'stage-bottom-hud',
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 660),
+                              child: _controls(playback),
                             ),
                           ),
-                          // Transport controls remain available in fullscreen.
-                          Positioned(
-                            left: 16,
-                            right: 16,
-                            bottom: 16,
-                            child: _hud(
-                              'stage-bottom-hud',
-                              Center(
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 660,
-                                  ),
-                                  child: _controls(playback),
-                                ),
-                              ),
+                        ),
+                      ),
+                      if (stage.errorMessage != null ||
+                          lyrics.errorMessage != null ||
+                          playback.errorMessage != null)
+                        Positioned(
+                          left: 24,
+                          right: 24,
+                          bottom: 120,
+                          child: Text(
+                            stage.errorMessage ??
+                                lyrics.errorMessage ??
+                                playback.errorMessage!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.orangeAccent,
+                              fontSize: 12,
+                              shadows: _shadows,
                             ),
                           ),
-                          if (stage.errorMessage != null ||
-                              lyrics.errorMessage != null ||
-                              playback.errorMessage != null)
-                            Positioned(
-                              left: 24,
-                              right: 24,
-                              bottom: 120,
-                              child: Text(
-                                stage.errorMessage ??
-                                    lyrics.errorMessage ??
-                                    playback.errorMessage!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.orangeAccent,
-                                  fontSize: 12,
-                                  shadows: _shadows,
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -617,7 +571,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
     Shadow(color: Colors.black87, blurRadius: 22),
   ];
 
-  Widget _cover(PlaybackState state, double size) {
+  Widget _cover(_StagePlayback state, double size) {
     final path = state.currentTrack?.coverCachePath;
     final fallback = ColoredBox(
       color: const Color(0xFF161C27),
@@ -638,6 +592,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
             ? fallback
             : Image.file(
                 File(path),
+                cacheWidth: (size * 2).round().clamp(96, 512),
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (_, _, _) => fallback,
@@ -646,15 +601,22 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
     );
   }
 
-  Widget _spectrum(PlaybackState s) => AudioSpectrumBars(
-    isPlaying: s.isPlaying,
-    positionMs: s.position.inMilliseconds,
-    seedKey: s.currentTrack?.id ?? 'empty',
-    barCount: 12,
-    height: 18,
+  Widget _spectrum(_StagePlayback s) => Consumer(
+    builder: (context, ref, _) {
+      final position = ref.watch(
+        playbackProvider.select((state) => state.position),
+      );
+      return AudioSpectrumBars(
+        isPlaying: s.isPlaying,
+        positionMs: position.inMilliseconds,
+        seedKey: s.currentTrack?.id ?? 'empty',
+        barCount: 12,
+        height: 18,
+      );
+    },
   );
 
-  Widget _trackInfo(PlaybackState s) {
+  Widget _trackInfo(_StagePlayback s) {
     final track = s.currentTrack;
     final dsp = ref.watch(audioEffectProvider.select((e) => e.config.enabled));
     final accent = Theme.of(context).colorScheme.primary;
@@ -711,18 +673,27 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
     );
   }
 
-  Widget _discShowcase(PlaybackState s, bool wide) => Column(
+  Widget _discShowcase(_StagePlayback s, bool wide) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
       if (wide)
         Flexible(
           child: Padding(
             padding: const EdgeInsets.only(bottom: 20),
-            child: RhineDiscCase(
-              track: s.currentTrack,
-              turns: _vinylTurns,
-              isPlaying: s.isPlaying,
-              maxDimension: 270,
+            child: RepaintBoundary(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final turns = ref.watch(
+                    playbackProvider.select(_playingTurns),
+                  );
+                  return RhineDiscCase(
+                    track: s.currentTrack,
+                    turns: turns ?? _vinylTurns,
+                    isPlaying: s.isPlaying,
+                    maxDimension: 270,
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -733,31 +704,34 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
       if (wide)
         Padding(
           padding: const EdgeInsets.only(top: 10),
-          child: Text(
-            '${formatDuration(s.position.inMilliseconds)}  /  ${formatDuration(s.duration.inMilliseconds)}',
-            style: TextStyle(
-              fontSize: 11,
-              fontFamily: 'monospace',
-              letterSpacing: 1.2,
-              color: Colors.white.withValues(alpha: 0.65),
-              fontFeatures: const [FontFeature.tabularFigures()],
-              shadows: _shadows,
-            ),
+          child: Consumer(
+            builder: (context, ref, _) {
+              final seconds = ref.watch(
+                playbackProvider.select((s) => s.position.inSeconds),
+              );
+              return Text(
+                '${formatDuration(seconds * 1000)}  /  ${formatDuration(s.duration.inMilliseconds)}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  letterSpacing: 1.2,
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  shadows: _shadows,
+                ),
+              );
+            },
           ),
         ),
     ],
   );
 
-  Widget _controls(PlaybackState s) {
+  Widget _controls(_StagePlayback s) {
     final player = ref.read(playbackProvider.notifier);
     final volumeLocked = ref.watch(
       audioEffectProvider.select((state) => state.isVolumeLocked),
     );
     final max = s.duration.inMilliseconds.clamp(0, 1 << 53).toDouble();
-    final value = (_dragPosition ?? s.position.inMilliseconds.toDouble()).clamp(
-      0.0,
-      max,
-    );
     return GlassPanel(
       borderRadius: BorderRadius.circular(8),
       blurSigma: 14,
@@ -767,54 +741,66 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Text(
-                  formatDuration(value.toInt()),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: PrecisionBar(
-                    key: const ValueKey('stage-progress'),
-                    value: value,
-                    max: max > 0 ? max : 1,
-                    height: 18,
-                    trackHeight: 2.0,
-                    hoverTrackHeight: 4.5,
-                    onChangeStart: s.currentTrack == null || max <= 0
-                        ? null
-                        : (v) {
-                            _dragTrackId = s.currentTrack!.id;
-                            _dragPosition = v;
+            RepaintBoundary(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final position = ref.watch(
+                    playbackProvider.select((s) => s.position),
+                  );
+                  final value =
+                      (_dragPosition ?? position.inMilliseconds.toDouble())
+                          .clamp(0.0, max);
+                  return Row(
+                    children: [
+                      Text(
+                        formatDuration(value.toInt()),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: PrecisionBar(
+                          key: const ValueKey('stage-progress'),
+                          value: value,
+                          max: max > 0 ? max : 1,
+                          height: 18,
+                          trackHeight: 2.0,
+                          hoverTrackHeight: 4.5,
+                          onChangeStart: s.currentTrack == null || max <= 0
+                              ? null
+                              : (v) {
+                                  _dragTrackId = s.currentTrack!.id;
+                                  _dragPosition = v;
+                                  _wake();
+                                },
+                          onChanged: s.currentTrack == null || max <= 0
+                              ? null
+                              : (v) => setState(() => _dragPosition = v),
+                          onChangeEnd: (v) {
+                            player.seek(Duration(milliseconds: v.round()));
+                            setState(() => _dragPosition = null);
                             _wake();
                           },
-                    onChanged: s.currentTrack == null || max <= 0
-                        ? null
-                        : (v) => setState(() => _dragPosition = v),
-                    onChangeEnd: (v) {
-                      player.seek(Duration(milliseconds: v.round()));
-                      setState(() => _dragPosition = null);
-                      _wake();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  formatDuration(max.toInt()),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                    color: Colors.white.withValues(alpha: 0.50),
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        formatDuration(max.toInt()),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                          color: Colors.white.withValues(alpha: 0.50),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
             const SizedBox(height: 6),
             Wrap(

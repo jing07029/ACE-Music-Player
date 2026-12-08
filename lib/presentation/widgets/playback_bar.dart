@@ -40,7 +40,19 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(playbackProvider);
+    final state = ref.watch(
+      playbackProvider.select(
+        (s) => (
+          currentTrack: s.currentTrack,
+          isPlaying: s.isPlaying,
+          duration: s.duration,
+          mode: s.mode,
+          volume: s.volume,
+          isMuted: s.isMuted,
+          errorMessage: s.errorMessage,
+        ),
+      ),
+    );
     final notifier = ref.read(playbackProvider.notifier);
     final volumeLocked = ref.watch(
       audioEffectProvider.select((s) => s.isVolumeLocked),
@@ -54,8 +66,11 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     final accent = Theme.of(context).colorScheme.primary;
     if (_dragTrackId != track?.id) _dragPosition = null;
     final maximum = state.duration.inMilliseconds.clamp(0, 1 << 53).toDouble();
-    final position = (_dragPosition ?? state.position.inMilliseconds.toDouble())
-        .clamp(0.0, maximum);
+    double displayPosition(Duration position) =>
+        (_dragPosition ?? position.inMilliseconds.toDouble()).clamp(
+          0.0,
+          maximum,
+        );
 
     Widget coverWidget() {
       const fallback = ColoredBox(
@@ -84,6 +99,9 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
               ? fallback
               : Image.file(
                   File(track!.coverCachePath!),
+                  cacheWidth: 96,
+                  cacheHeight: 96,
+                  filterQuality: FilterQuality.medium,
                   fit: BoxFit.cover,
                   gaplessPlayback: true,
                   errorBuilder: (_, _, _) => fallback,
@@ -192,12 +210,16 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                 ),
                 if (state.isPlaying) ...[
                   const SizedBox(width: 8),
-                  AudioSpectrumBars(
-                    isPlaying: true,
-                    positionMs: state.position.inMilliseconds,
-                    seedKey: track?.id ?? '',
-                    barCount: 5,
-                    height: 14,
+                  Consumer(
+                    builder: (context, ref, _) => AudioSpectrumBars(
+                      isPlaying: true,
+                      positionMs: ref
+                          .watch(playbackProvider.select((s) => s.position))
+                          .inMilliseconds,
+                      seedKey: track?.id ?? '',
+                      barCount: 5,
+                      height: 14,
+                    ),
                   ),
                 ],
               ],
@@ -210,13 +232,24 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     final transport = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          formatDuration(position.toInt()),
-          style: TextStyle(
-            fontSize: 11,
-            fontFamily: 'monospace',
-            color: Colors.white.withValues(alpha: 0.65),
-            fontFeatures: const [FontFeature.tabularFigures()],
+        RepaintBoundary(
+          child: Consumer(
+            builder: (context, ref, _) {
+              final seconds = ref.watch(
+                playbackProvider.select(
+                  (s) => displayPosition(s.position).toInt() ~/ 1000,
+                ),
+              );
+              return Text(
+                formatDuration(seconds * 1000),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              );
+            },
           ),
         ),
         const SizedBox(width: 14),
@@ -322,100 +355,111 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
       ),
     );
 
-    return GlassPanel(
-      borderRadius: const BorderRadius.all(Radius.circular(8)),
-      blurSigma: 16,
-      tintOpacity: 0.68,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 800;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Signature Rhine × Folia full-bleed hairline progress bar along top edge
-              PrecisionBar(
-                key: const ValueKey('playback-progress'),
-                value: position,
-                max: maximum > 0 ? maximum : 1,
-                height: 10,
-                trackHeight: 2.0,
-                hoverTrackHeight: 4.5,
-                onChangeStart: track == null || maximum <= 0
-                    ? null
-                    : (v) => setState(() {
-                        _dragTrackId = track.id;
-                        _dragPosition = v;
-                      }),
-                onChanged: track == null || maximum <= 0
-                    ? null
-                    : (v) => setState(() {
-                        _dragTrackId = track.id;
-                        _dragPosition = v;
-                      }),
-                onChangeEnd: (v) {
-                  notifier.seek(Duration(milliseconds: v.round()));
-                  setState(() => _dragPosition = null);
-                },
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(14, 4, 14, wide ? 10 : 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (wide)
-                      Row(
-                        children: [
-                          trackInfo,
-                          const SizedBox(width: 16),
-                          transport,
-                          const SizedBox(width: 18),
-                          modeAndStage,
-                          const SizedBox(width: 14),
-                          Container(
-                            width: 1,
-                            height: 22,
-                            color: Colors.white.withValues(alpha: 0.10),
-                          ),
-                          const SizedBox(width: 12),
-                          volumeControl(148),
-                        ],
-                      )
-                    else ...[
-                      Row(
-                        children: [
-                          trackInfo,
-                          const SizedBox(width: 6),
-                          modeAndStage,
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 10,
-                        runSpacing: 4,
-                        children: [transport, volumeControl(124)],
-                      ),
-                    ],
-                    if (state.errorMessage != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(
-                          state.errorMessage!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.orangeAccent,
-                            fontSize: 11.5,
+    return RepaintBoundary(
+      child: GlassPanel(
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
+        blurSigma: 16,
+        tintOpacity: 0.68,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth >= 800;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Signature Rhine × Folia full-bleed hairline progress bar along top edge
+                RepaintBoundary(
+                  child: Consumer(
+                    builder: (context, ref, _) {
+                      final position = ref.watch(
+                        playbackProvider.select((s) => s.position),
+                      );
+                      return PrecisionBar(
+                        key: const ValueKey('playback-progress'),
+                        value: displayPosition(position),
+                        max: maximum > 0 ? maximum : 1,
+                        height: 10,
+                        trackHeight: 2.0,
+                        hoverTrackHeight: 4.5,
+                        onChangeStart: track == null || maximum <= 0
+                            ? null
+                            : (v) => setState(() {
+                                _dragTrackId = track.id;
+                                _dragPosition = v;
+                              }),
+                        onChanged: track == null || maximum <= 0
+                            ? null
+                            : (v) => setState(() {
+                                _dragTrackId = track.id;
+                                _dragPosition = v;
+                              }),
+                        onChangeEnd: (v) {
+                          notifier.seek(Duration(milliseconds: v.round()));
+                          setState(() => _dragPosition = null);
+                        },
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(14, 4, 14, wide ? 10 : 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (wide)
+                        Row(
+                          children: [
+                            trackInfo,
+                            const SizedBox(width: 16),
+                            transport,
+                            const SizedBox(width: 18),
+                            modeAndStage,
+                            const SizedBox(width: 14),
+                            Container(
+                              width: 1,
+                              height: 22,
+                              color: Colors.white.withValues(alpha: 0.10),
+                            ),
+                            const SizedBox(width: 12),
+                            volumeControl(148),
+                          ],
+                        )
+                      else ...[
+                        Row(
+                          children: [
+                            trackInfo,
+                            const SizedBox(width: 6),
+                            modeAndStage,
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 4,
+                          children: [transport, volumeControl(124)],
+                        ),
+                      ],
+                      if (state.errorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            state.errorMessage!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.orangeAccent,
+                              fontSize: 11.5,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }

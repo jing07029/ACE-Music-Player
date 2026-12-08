@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +8,6 @@ import '../pages/pure_listening_page.dart';
 import '../pages/settings_page.dart';
 import '../pages/wallpaper_studio_page.dart';
 import '../providers/audio_effect_provider.dart';
-import '../providers/playback_provider.dart';
 import '../providers/pure_stage_provider.dart';
 import '../providers/window_provider.dart';
 import '../widgets/ace_icons.dart';
@@ -47,13 +45,6 @@ class _AppShellState extends ConsumerState<AppShell> {
   ];
   int _selectedIndex = 0;
 
-  bool _isTextInputFocused() {
-    final focused = FocusManager.instance.primaryFocus?.context;
-    return focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null);
-  }
-
   void _openPureStage() {
     Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -85,7 +76,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     final isFullScreen = ref.watch(
       windowProvider.select((s) => s.preferences.fullScreen),
     );
-    final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
     ref.listen(windowProvider.select((s) => s.isDesktopMiniMode), (_, mini) {
       if (mini) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -99,126 +89,73 @@ class _AppShellState extends ConsumerState<AppShell> {
       return const DesktopMiniWidget();
     }
 
-    return CallbackShortcuts(
-      bindings: desktop ? _shortcuts() : const {},
-      child: FocusScope(
-        child: Focus(
-          autofocus: true,
-          child: WallpaperBackdrop(
-            child: Scaffold(
-              body: SafeArea(
-                child: Column(
-                  children: [
-                    // Hidden automatically in fullscreen (borderless && !fullScreen).
-                    const DesktopTitleBar(),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final wide = constraints.maxWidth >= 900;
-                          return Padding(
-                            padding: EdgeInsets.all(wide ? 20 : 10),
-                            child: Column(
+    return WallpaperBackdrop(
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              // Hidden automatically in fullscreen (borderless && !fullScreen).
+              const DesktopTitleBar(),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 900;
+                    return Padding(
+                      padding: EdgeInsets.all(wide ? 20 : 10),
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                if (wide) ...[
+                                  SizedBox(
+                                    width: 214,
+                                    child: _sidebar(isFullScreen),
+                                  ),
+                                  const SizedBox(width: 20),
+                                ],
                                 Expanded(
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (wide) ...[
-                                        SizedBox(
-                                          width: 214,
-                                          child: _sidebar(isFullScreen),
-                                        ),
-                                        const SizedBox(width: 20),
-                                      ],
-                                      Expanded(
-                                        child: GlassPanel(
-                                          blurSigma: 0,
-                                          tintOpacity: 0.44,
-                                          child: Padding(
-                                            padding: const EdgeInsets.fromLTRB(
-                                              22,
-                                              18,
-                                              22,
-                                              12,
-                                            ),
-                                            child: _content(),
-                                          ),
-                                        ),
+                                  child: GlassPanel(
+                                    blurSigma: 0,
+                                    tintOpacity: 0.44,
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        22,
+                                        18,
+                                        22,
+                                        12,
                                       ),
-                                    ],
+                                      child: _content(),
+                                    ),
                                   ),
                                 ),
-                                // Keep transport available in fullscreen.
-                                ...[
-                                  const SizedBox(height: 14),
-                                  PlaybackBar(
-                                    onOpenLyrics: () => _select(3),
-                                    onOpenPureStage: _openPureStage,
-                                  ),
-                                ],
-                                if (!wide) ...[
-                                  const SizedBox(height: 8),
-                                  _compactNavBar(),
-                                ],
                               ],
                             ),
-                          );
-                        },
+                          ),
+                          // Keep transport available in fullscreen.
+                          ...[
+                            const SizedBox(height: 14),
+                            PlaybackBar(
+                              onOpenLyrics: () => _select(3),
+                              onOpenPureStage: _openPureStage,
+                            ),
+                          ],
+                          if (!wide) ...[
+                            const SizedBox(height: 8),
+                            _compactNavBar(),
+                          ],
+                        ],
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
-  }
-
-  Map<ShortcutActivator, VoidCallback> _shortcuts() {
-    void guarded(VoidCallback action) {
-      if (_isTextInputFocused()) return;
-      action();
-    }
-
-    final playback = ref.read(playbackProvider.notifier);
-    final windows = ref.read(windowProvider.notifier);
-    return {
-      const SingleActivator(LogicalKeyboardKey.space): () =>
-          guarded(playback.togglePlayPause),
-      const SingleActivator(LogicalKeyboardKey.arrowRight): () => guarded(
-        () => playback.seek(
-          ref.read(playbackProvider).position + const Duration(seconds: 5),
-        ),
-      ),
-      const SingleActivator(LogicalKeyboardKey.arrowLeft): () => guarded(
-        () => playback.seek(
-          ref.read(playbackProvider).position - const Duration(seconds: 5),
-        ),
-      ),
-      const SingleActivator(LogicalKeyboardKey.arrowRight, control: true): () =>
-          guarded(playback.next),
-      const SingleActivator(LogicalKeyboardKey.arrowLeft, control: true): () =>
-          guarded(playback.previous),
-      const SingleActivator(LogicalKeyboardKey.arrowUp): () => guarded(() {
-        if (!ref.read(audioEffectProvider).isVolumeLocked) {
-          playback.adjustVolume(0.05);
-        }
-      }),
-      const SingleActivator(LogicalKeyboardKey.arrowDown): () => guarded(() {
-        if (!ref.read(audioEffectProvider).isVolumeLocked) {
-          playback.adjustVolume(-0.05);
-        }
-      }),
-      const SingleActivator(LogicalKeyboardKey.keyM): () =>
-          guarded(playback.toggleMute),
-      const SingleActivator(LogicalKeyboardKey.f11): () =>
-          guarded(windows.toggleFullScreen),
-      const SingleActivator(LogicalKeyboardKey.escape): () =>
-          guarded(windows.exitFullScreen),
-    };
   }
 
   void _select(int index) => setState(() => _selectedIndex = index);
@@ -331,7 +268,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        '退出全屏 (Esc)',
+                        '退出全屏',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: Colors.white.withValues(alpha: 0.60),

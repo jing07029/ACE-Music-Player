@@ -12,10 +12,10 @@ import 'package:ace_music_player/presentation/providers/pure_stage_provider.dart
 import 'package:ace_music_player/presentation/providers/wallpaper_provider.dart';
 import 'package:ace_music_player/presentation/providers/window_provider.dart';
 import 'package:ace_music_player/presentation/widgets/audio_spectrum_bars.dart';
+import 'package:ace_music_player/presentation/widgets/precision_bar.dart';
 import 'package:ace_music_player/presentation/widgets/wallpaper_backdrop.dart';
 import 'package:ace_music_player/presentation/widgets/synced_lyrics_view.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -93,11 +93,8 @@ void main() {
         expect(find.text('导入 .lrc 歌词'), findsNothing);
         expect(find.byType(ChoiceChip), findsNothing);
         expect(find.text('全部音乐'), findsNothing);
-        if (info) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        } else {
-          await tester.tap(find.text('返回 (Esc)'));
-        }
+        expect(find.text('返回'), findsOneWidget);
+        await tester.tap(find.text('返回'));
         await tester.pumpAndSettle();
         expect(find.byType(PureListeningPage), findsNothing);
         expect(find.text('全部音乐'), findsWidgets);
@@ -133,46 +130,22 @@ void main() {
     }
   }
   testWidgets(
-    'style shortcuts, space, seek, volume, mute, fullscreen and crisp wallpaper',
+    'stage buttons and gestures control playback, fullscreen and wallpaper',
     (tester) async {
       final (container, audio, windows) = await mountStage(tester);
-      for (var i = 0; i < 3; i++) {
-        await tester.sendKeyEvent(
-          [
-            LogicalKeyboardKey.digit1,
-            LogicalKeyboardKey.digit2,
-            LogicalKeyboardKey.digit3,
-          ][i],
-        );
-        await tester.pumpAndSettle();
-        expect(
-          container.read(pureStageProvider).config.style,
-          PureStageStyle.values[i],
-        );
-      }
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.tap(find.byTooltip('暂停'));
       await tester.pumpAndSettle();
       expect(audio.isPlaying, false);
-      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.tap(find.byTooltip('播放').first);
       await tester.pumpAndSettle();
       expect(audio.isPlaying, true);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.tap(find.byKey(const ValueKey('stage-progress')));
       await tester.pumpAndSettle();
-      expect(audio.sought, const Duration(seconds: 5));
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      expect(audio.sought, Duration.zero);
-      final volume = container.read(playbackProvider).volume;
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
-      expect(
-        container.read(playbackProvider).volume,
-        closeTo(volume + .05, .001),
-      );
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      expect(audio.sought!.inSeconds, closeTo(61.5, 1));
+      await tester.tap(find.byTooltip('静音'));
       await tester.pumpAndSettle();
       expect(container.read(playbackProvider).isMuted, true);
-      await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+      await tester.tap(find.byTooltip('全屏'));
       await tester.pumpAndSettle();
       expect(windows.preferences.fullScreen, true);
       // Fullscreen retains transport and hides window chrome.
@@ -194,7 +167,7 @@ void main() {
       expect(find.byTooltip('最小化'), findsNothing);
       expect(find.byTooltip('最大化 / 还原'), findsNothing);
       expect(find.byTooltip('关闭'), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+      await tester.tap(find.byTooltip('退出全屏'));
       await tester.pumpAndSettle();
       expect(windows.preferences.fullScreen, false);
       expect(find.byKey(const ValueKey('stage-bottom-hud')), findsOneWidget);
@@ -309,6 +282,25 @@ void main() {
             .transparentMode,
         true,
       );
+      final backdrop = tester.widget<WallpaperBackdrop>(
+        find.byType(WallpaperBackdrop),
+      );
+      final progress = find.byKey(const ValueKey('stage-progress'));
+      final lyricView = find.byType(SyncedLyricsView);
+      audio.positions.add(const Duration(milliseconds: 1800));
+      await tester.pumpAndSettle();
+      final firstLine = tester.widget<SyncedLyricsView>(lyricView);
+      audio.positions.add(const Duration(milliseconds: 1900));
+      await tester.pumpAndSettle();
+      expect(tester.widget<PrecisionBar>(progress).value, 1900);
+      expect(tester.widget<SyncedLyricsView>(lyricView), same(firstLine));
+      expect(
+        tester.widget<WallpaperBackdrop>(find.byType(WallpaperBackdrop)),
+        same(backdrop),
+      );
+      audio.positions.add(const Duration(milliseconds: 4800));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SyncedLyricsView>(lyricView).activeIndex, 1);
       await tester.tap(find.byKey(const ValueKey('lyric-line-1')));
       await tester.pumpAndSettle();
       expect(audio.sought, const Duration(milliseconds: 4800));

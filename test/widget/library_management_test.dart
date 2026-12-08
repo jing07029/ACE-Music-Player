@@ -52,7 +52,7 @@ void main() {
         final b = sampleTrack(
           id: 'b',
           title: '晴天',
-        ).copyWith(coverCachePath: null);
+        ).copyWith(coverCachePath: null, artist: '周杰倫');
         final repo = DeletionRepository(LibraryIndex(tracks: [b, a]), audio);
         final container = ProviderContainer(
           overrides: [
@@ -89,14 +89,32 @@ void main() {
             .where((key) => key.startsWith('track-'))
             .toList();
         final search = find.byKey(const ValueKey('library-search-input'));
-        await tester.enterText(search, '晴天');
+        await tester.enterText(search, 'zjl 晴天');
         await tester.pumpAndSettle();
+        final controller = tester.widget<TextField>(search).controller!;
         expect(find.byKey(const ValueKey('track-a')), findsNothing);
-        expect(find.byKey(const ValueKey('track-b')), findsOneWidget);
+        final match = find.byKey(const ValueKey('track-b'));
+        expect(match, findsOneWidget);
+        expect(find.text('找到 1 / 2 首'), findsOneWidget);
+        final accent = Theme.of(tester.element(match)).colorScheme.primary;
+        final title = tester.widget<ListTile>(match).title! as Text;
+        final highlight =
+            (title.textSpan! as TextSpan).children!.first as TextSpan;
+        expect(highlight.text, '晴天');
+        expect(highlight.style!.color, accent);
+        final subtitle = tester.widget<ListTile>(match).subtitle! as Text;
+        final artistHighlight =
+            (subtitle.textSpan! as TextSpan).children!.first as TextSpan;
+        expect(artistHighlight.text, '周杰倫');
+        expect(artistHighlight.style!.color, accent);
+
         final before = container.read(playbackProvider);
         for (final key in [
           LogicalKeyboardKey.space,
           LogicalKeyboardKey.keyM,
+          LogicalKeyboardKey.digit1,
+          LogicalKeyboardKey.digit2,
+          LogicalKeyboardKey.digit3,
           LogicalKeyboardKey.arrowLeft,
           LogicalKeyboardKey.arrowRight,
         ]) {
@@ -106,8 +124,37 @@ void main() {
         expect(audio.opened, isEmpty);
         expect(audio.sought, isNull);
         expect(container.read(playbackProvider).isMuted, before.isMuted);
-        await tap(find.byTooltip('清除搜索'));
-        expect(tester.widget<TextField>(search).controller!.text, '');
+
+        const composing = TextEditingValue(
+          text: 'm 123 zjl qingtian',
+          selection: TextSelection.collapsed(offset: 17),
+          composing: TextRange(start: 10, end: 17),
+        );
+        tester.testTextInput.updateEditingValue(composing);
+        await tester.pumpAndSettle();
+        expect(controller.value, composing);
+        expect(container.read(libraryProvider).searchQuery, composing.text);
+        container.read(libraryProvider.notifier).setSearchQuery('Alpha');
+        await tester.pumpAndSettle();
+        expect(controller.value, composing);
+        expect(find.byKey(const ValueKey('track-a')), findsOneWidget);
+        expect(match, findsNothing);
+
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'm 123 周杰伦 晴天',
+            selection: TextSelection.collapsed(offset: 12),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.text, 'm 123 周杰伦 晴天');
+        expect(find.text('找到 0 / 2 首'), findsOneWidget);
+        expect(find.text('未找到匹配的本地曲目'), findsOneWidget);
+        await tap(find.widgetWithText(TextButton, '清除搜索'));
+        expect(
+          controller.value,
+          const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+        );
         await tap(find.byTooltip('排序方式'));
         await tap(find.text('按歌名').last);
         expect(settings.librarySort.field, LibrarySortField.title);

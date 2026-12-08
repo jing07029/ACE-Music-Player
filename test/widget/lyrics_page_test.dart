@@ -95,7 +95,7 @@ void main() {
           await tester.tap(find.byTooltip('纯净听歌'));
           await tester.pumpAndSettle();
           expect(find.byType(PureListeningPage), findsOneWidget);
-          await tester.tap(find.text('返回 (Esc)'));
+          await tester.tap(find.text('返回'));
           await tester.pumpAndSettle();
           expect(find.byType(LyricsPage), findsOneWidget);
           expect(tester.takeException(), isNull);

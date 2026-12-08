@@ -185,9 +185,6 @@ class LyricsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final track = ref.watch(playbackProvider.select((s) => s.currentTrack));
     final isPlaying = ref.watch(playbackProvider.select((s) => s.isPlaying));
-    final positionMs = ref.watch(
-      playbackProvider.select((s) => s.position.inMilliseconds),
-    );
     final lyrics = ref.watch(lyricProvider);
     final accent = Theme.of(context).colorScheme.primary;
 
@@ -225,14 +222,20 @@ class LyricsPage extends ConsumerWidget {
     }
 
     final document = lyrics.document;
+    final activeIndex = ref.watch(
+      playbackProvider.select(
+        (s) => document?.activeLineIndexAt(s.position.inMilliseconds) ?? -1,
+      ),
+    );
     final bound =
-        ref
-            .watch(libraryProvider)
-            .index
-            .tracks
-            .where((t) => t.id == track.id)
-            .firstOrNull
-            ?.customLyricPath ??
+        ref.watch(
+          libraryProvider.select(
+            (s) => s.index.tracks
+                .where((t) => t.id == track.id)
+                .firstOrNull
+                ?.customLyricPath,
+          ),
+        ) ??
         track.customLyricPath;
     final actions = [
       AceIconButton(
@@ -260,7 +263,7 @@ class LyricsPage extends ConsumerWidget {
     ];
     final view = SyncedLyricsView(
       document: document,
-      activeIndex: document?.activeLineIndexAt(positionMs) ?? -1,
+      activeIndex: activeIndex,
       isLoading: lyrics.isLoading,
       onSeekLine: ref.read(playbackProvider.notifier).seek,
       onImportLyric: () => _import(context, ref),
@@ -503,6 +506,8 @@ class LyricsPage extends ConsumerWidget {
                   )
                 : Image.file(
                     File(track.coverCachePath!),
+                    cacheWidth: 480,
+                    cacheHeight: 480,
                     fit: BoxFit.cover,
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => const ColoredBox(

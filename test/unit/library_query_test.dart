@@ -7,6 +7,7 @@ import 'package:ace_music_player/core/utils/library_query.dart';
 import 'package:ace_music_player/core/utils/track_id.dart';
 import 'package:ace_music_player/domain/models/library_sort.dart';
 import 'package:ace_music_player/domain/models/library_index.dart';
+import 'package:ace_music_player/domain/models/track.dart';
 import 'package:ace_music_player/data/storage/library_repository_impl.dart';
 import 'package:ace_music_player/data/storage/settings_repository_impl.dart';
 import 'package:ace_music_player/services/audio/media_kit_audio_player_service.dart';
@@ -55,6 +56,187 @@ void main() {
       isEmpty,
     );
   });
+  test('normalizes width, accents, punctuation and traditional Chinese', () {
+    final chinese = sampleTrack(title: '晴天')
+        .copyWith(artist: '周杰倫', album: '愛');
+    final english = sampleTrack(title: "Café — Don't")
+        .copyWith(artist: 'Taylor Swift');
+    for (final query in [' 周杰伦　晴天 ', '周杰倫 愛', '周杰伦 爱', 'ｆｌａｃ 晴天']) {
+      expect(
+        filterAndSortTracks(
+          [chinese, english],
+          query: query,
+          sort: LibrarySortConfig.defaults,
+        ),
+        [chinese],
+      );
+    }
+    for (final query in ['taylorswift', 'dont', 'ＣＡＦÉ', 'taylor dont']) {
+      expect(
+        filterAndSortTracks(
+          [chinese, english],
+          query: query,
+          sort: LibrarySortConfig.defaults,
+        ),
+        [english],
+      );
+    }
+    final simplified = chinese.copyWith(artist: '周杰伦', album: '爱');
+    expect(
+      filterAndSortTracks(
+        [simplified],
+        query: '周杰倫 愛',
+        sort: LibrarySortConfig.defaults,
+      ),
+      [simplified],
+    );
+  });
+
+  test('matches pinyin syllables, full pinyin and initials across fields', () {
+    final track = sampleTrack(title: '晴天').copyWith(artist: '周杰倫', album: '夜曲');
+    for (final query in [
+      'zjl',
+      'qt',
+      'zhoujielun',
+      'zhou jie lun',
+      'zjl qt',
+      'yq',
+      'qt yequ',
+    ]) {
+      expect(
+        filterAndSortTracks(
+          [track],
+          query: query,
+          sort: LibrarySortConfig.defaults,
+        ),
+        [track],
+        reason: query,
+      );
+    }
+  });
+
+  test('permits one edit and lower-ranked subsequences', () {
+    final daylight = sampleTrack(title: 'Daylight');
+    final dash = sampleTrack(title: 'Day-Light');
+    final beethoven = sampleTrack(title: 'Beethoven');
+    for (final query in [
+      'dayligt',
+      'dyalight',
+      'dayliight',
+      'daylixht',
+      'dylt',
+    ]) {
+      expect(
+        filterAndSortTracks(
+          [daylight],
+          query: query,
+          sort: LibrarySortConfig.defaults,
+        ),
+        [daylight],
+        reason: query,
+      );
+    }
+    expect(
+      filterAndSortTracks(
+        [dash],
+        query: 'daylight',
+        sort: LibrarySortConfig.defaults,
+      ),
+      [dash],
+    );
+    expect(
+      filterAndSortTracks(
+        [beethoven],
+        query: 'beethovn',
+        sort: LibrarySortConfig.defaults,
+      ),
+      [beethoven],
+    );
+    expect(
+      filterAndSortTracks(
+        [daylight],
+        query: 'di',
+        sort: LibrarySortConfig.defaults,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('ranks title, artist and fuzzy hits and favors an intact phrase', () {
+    final exact = sampleTrack(title: 'Daylight');
+    final prefix = sampleTrack(title: 'Daylight remix');
+    final contains = sampleTrack(title: 'A Daylight');
+    final artist = sampleTrack(title: 'Recording').copyWith(artist: 'Daylight');
+    final fuzzy = sampleTrack(title: 'Dayligt');
+    expect(
+      filterAndSortTracks(
+        [fuzzy, artist, contains, prefix, exact],
+        query: 'daylight',
+        sort: const LibrarySortConfig(ascending: false),
+      ),
+      [exact, prefix, contains, artist, fuzzy],
+    );
+
+    final phrase = sampleTrack(title: 'The Love Story');
+    final scattered = sampleTrack(title: 'Love Another Story');
+    expect(
+      filterAndSortTracks(
+        [scattered, phrase],
+        query: 'love story',
+        sort: LibrarySortConfig.defaults,
+      ),
+      [phrase, scattered],
+    );
+  });
+
+  test('highlights original UTF-16 ranges and merges overlapping hits', () {
+    expect(findSearchHighlightRanges('🎶 Ｄａｙ-Light', 'DAYLIGHT light'), [
+      (start: 3, end: 12),
+    ]);
+    expect(findSearchHighlightRanges('周杰倫與愛', '周杰伦 爱'), [
+      (start: 0, end: 3),
+      (start: 4, end: 5),
+    ]);
+    expect(findSearchHighlightRanges("Cafe\u0301 Don't", 'CAFE dont'), [
+      (start: 0, end: 5),
+      (start: 6, end: 11),
+    ]);
+    expect(findSearchHighlightRanges('aaaa', 'aaa aa'), [(start: 0, end: 4)]);
+    expect(findSearchHighlightRanges('歌手 周杰倫', 'zjl'), [(start: 3, end: 6)]);
+    expect(findSearchHighlightRanges('晴天', 'qing tian'), [(start: 0, end: 2)]);
+    expect(findSearchHighlightRanges('🎶', 'a'), isEmpty);
+    expect(findSearchHighlightRanges('a', ' 　- '), isEmpty);
+  });
+
+  test(
+    'reuses read-only results and refreshes metadata and track replacements',
+    () {
+      final original = sampleTrack(title: '晴天').copyWith(artist: '周杰倫');
+      final tracks = [original];
+      List<Track> search({String query = 'zjl', String? folder}) =>
+          filterAndSortTracks(
+            tracks,
+            query: query,
+            folderName: folder,
+            sort: LibrarySortConfig.defaults,
+          );
+      final result = search();
+      expect(search(), same(result));
+      expect(() => result.clear(), throwsUnsupportedError);
+      expect(search(folder: 'missing'), isEmpty);
+      tracks[0] = original.copyWith(
+        artist: 'Taylor Swift',
+        customLyricPath: null,
+      );
+      expect(search(), isEmpty);
+      expect(search(query: 'taylorswift').single, same(tracks[0]));
+      tracks[0] = tracks[0].copyWith(durationMs: 42);
+      expect(search(query: 'taylorswift').single.durationMs, 42);
+      tracks.add(original);
+      expect(search(), [original]);
+    },
+  );
+
   test(
     'all six sort fields in both directions with deterministic path ties',
     () {

@@ -103,5 +103,5 @@ flowchart TD
 ## 5. 跨平台隔离策略（为 macOS / Android 铺路）
 - 所有平台差异集中在 `lib/core/platform/platform_service.dart`：
   - `isDesktop` / `isMobile` 布局断点切换（宽屏 >= 900px 用侧边栏 + 主内容区 + 底栏；窄屏切换为底部导航 + 迷你播放条）。
-  - 桌面端初始化 `window_manager`（设置最小窗口 `920x620`、支持设置切换无边框自绘标题栏、`F11` 全屏、窗口置顶及自定义窗口控制按钮）；Android 端直接跳过。
+  - 桌面端初始化 `window_manager`（设置最小窗口 `920x620`、支持设置切换无边框自绘标题栏、全屏、窗口置顶、桌面悬浮窗及自定义窗口控制按钮，不注册全局键盘快捷键以保证输入法与输入框按键零干扰）；Android 端直接跳过并采用原生 Kotlin 存储/SAF 与后台媒体前台服务。
   - 后续 Android 阶段仅需接入 `audio_service`（通知栏媒体控制）和运行时存储权限申请，业务逻辑与 UI 组件无需重写。

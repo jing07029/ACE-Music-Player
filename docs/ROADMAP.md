@@ -26,7 +26,7 @@
 | 阶段 5 | `T017` | Android 端首版核心适配（原生存储/SAF、后台媒体服务与移动端触控体验） | 架构师 + Codex | 已完成 | Android Manifest/Gradle、原生 SAF 选目录与权限管理、前台媒体通知栏/锁屏/音频焦点/拔耳机暂停服务、全面屏壁纸与触控切歌手势 |
 | 阶段 5 | `T018` | 本机 Android 工具链部署与 Release APK 编译校验 | 架构师 | 已完成 | `D:\Tools\jdk-21` + `D:\Tools\android-sdk` 环境就绪、修复 Windows 跨盘符 Kotlin 增量缓存问题、产出精简 `arm64-v8a`（26.51 MB）与通用版（76.57 MB）零联网权限 APK |
 | 阶段 4+ | `T019` | Windows 音频引擎终极重构（Rhine 高精共享 MixFormat + Folia 干净手动独占与彻底释放） | 架构师 + Codex | 已完成 | 下线易误伤他软的智能自动独占、新增 `IAudioClient::GetMixFormat` 高精 128-tap 匹配共享与 `-0.6 dB` 避开 `CAudioLimiter`、关闭 `audio-stream-silence` 并彻底 `stop`+等待释放独占句柄无缝续播 |
-| 阶段 4+ | `T020` | 移除键盘快捷键（输入法零干扰）、本地智能拼音模糊搜索升级与全链路性能优化 | 架构师 + Codex | 进行中 | 移除全部 `CallbackShortcuts` 与 IME 组合态修复、接入离线 `pinyin` 实现空格/繁简/全拼/首字母/容错/相关性排序与高亮、图片按尺寸解码与高频进度局部重绘优化 |
+| 阶段 4+ | `T020` | 移除键盘快捷键（输入法零干扰）、本地智能拼音模糊搜索升级与全链路性能优化 | 架构师 + Codex | 已完成 | 移除全部 `CallbackShortcuts` 与 IME 组合态修复、接入离线 `pinyin` 实现空格/繁简/全拼/首字母/容错/相关性排序与高亮、图片按尺寸解码与高频进度局部重绘优化 |
 | 阶段 5 | `T021+` | Android 真机联调优化与 macOS 端适配 | 架构师 + Codex | 规划中 | Android 实机体验反馈微调（如自定义应用图标、平板布局等），随后推进 macOS 适配与打包 |
 
 ## 里程碑验收标准

@@ -85,7 +85,7 @@ class DesktopTitleBar extends ConsumerWidget {
               ),
               AceIconButton(
                 icon: AceIconType.fullscreen,
-                tooltip: '全屏 (F11)',
+                tooltip: '全屏',
                 size: 36,
                 iconSize: 14,
                 onPressed: actions.toggleFullScreen,

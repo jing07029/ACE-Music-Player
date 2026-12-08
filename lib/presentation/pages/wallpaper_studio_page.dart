@@ -115,6 +115,7 @@ class WallpaperStudioPage extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(5),
                 child: Image.file(
                   File(config.imagePath!),
+                  cacheWidth: 640,
                   height: 120,
                   width: double.infinity,
                   fit: BoxFit.cover,

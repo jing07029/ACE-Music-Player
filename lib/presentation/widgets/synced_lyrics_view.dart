@@ -204,18 +204,20 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
                 }
                 return false;
               },
-              child: SingleChildScrollView(
-                controller: _controller,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 92,
-                  horizontal: 16,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < document.lines.length; i++)
-                      _line(context, document, i),
-                  ],
+              child: RepaintBoundary(
+                child: SingleChildScrollView(
+                  controller: _controller,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 92,
+                    horizontal: 16,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < document.lines.length; i++)
+                        _line(context, document, i),
+                    ],
+                  ),
                 ),
               ),
             ),

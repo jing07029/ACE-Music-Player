@@ -489,7 +489,7 @@ class SettingsPage extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               title: const Text('全屏模式'),
               subtitle: Text(
-                'F11 · 全屏时隐藏标题栏与窗口按键，保留切歌与播放控制',
+                '全屏时隐藏标题栏与窗口按键，保留切歌与播放控制',
                 style: TextStyle(
                   fontSize: 12,
                   color: Colors.white.withValues(alpha: 0.52),
@@ -509,25 +509,6 @@ class SettingsPage extends ConsumerWidget {
                 window.errorMessage!,
                 style: const TextStyle(color: Colors.orangeAccent),
               ),
-          ]),
-        if (desktop)
-          section('SHORTCUTS // 键盘快捷键', '桌面快捷键', [
-            const Text(
-              'Space  播放 / 暂停\n'
-              '← / →  快退 / 快进 5 秒\n'
-              'Ctrl + ← / →  上一首 / 下一首\n'
-              '↑ / ↓  音量 +5% / -5%\n'
-              'M  静音切换\n'
-              'F11  全屏切换\n'
-              'Esc  退出纯净听歌 / 退出全屏\n'
-              '1 / 2 / 3  纯净舞台风格秒切（极简 / 流光 / 黑胶）',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.7,
-                fontFamily: 'monospace',
-                color: Color(0xFFD8D6D0),
-              ),
-            ),
           ]),
         const SizedBox(height: 16),
       ],

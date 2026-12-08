@@ -1,5 +1,3 @@
-import 'playlists_page.dart';
-
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +11,7 @@ import '../../domain/models/track.dart';
 import '../providers/library_provider.dart';
 import '../providers/playback_provider.dart';
 import '../widgets/ace_icons.dart';
+import 'playlists_page.dart';
 
 /// Rhine-inspired clean editorial track archive with hairline rows,
 /// zero position-tick rebuilds (fine-grained `.select`), and lazy SliverList.
@@ -89,10 +88,13 @@ class LibraryPage extends ConsumerWidget {
       groups.update(track.folderName, (n) => n + 1, ifAbsent: () => 1);
     }
     final names = groups.keys.toList()..sort();
+    final query = state.searchQuery;
+    final searching = query.trim().isNotEmpty;
+    final folder = folders ? state.selectedFolder : null;
     final tracks = filterAndSortTracks(
       state.index.tracks,
-      query: state.searchQuery,
-      folderName: folders ? state.selectedFolder : null,
+      query: query,
+      folderName: folder,
       sort: state.sortConfig,
     );
     Future<void> deleteSelected() async {
@@ -252,9 +254,17 @@ class LibraryPage extends ConsumerWidget {
               if (state.index.tracks.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 _LibrarySearch(
-                  query: state.searchQuery,
+                  query: query,
                   onChanged: notifier.setSearchQuery,
                 ),
+                if (searching)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '找到 ${tracks.length} / ${folder == null ? state.index.tracks.length : groups[folder] ?? 0} 首',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
@@ -454,7 +464,7 @@ class LibraryPage extends ConsumerWidget {
             ],
           ),
         ),
-        if (folders && state.selectedFolder == null)
+        if (folders && folder == null && !searching)
           SliverList.builder(
             itemCount: names.length,
             itemBuilder: (context, index) {
@@ -488,7 +498,7 @@ class LibraryPage extends ConsumerWidget {
             },
           )
         else ...[
-          if (folders)
+          if (folder != null)
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -525,6 +535,11 @@ class LibraryPage extends ConsumerWidget {
                         color: Colors.white.withValues(alpha: 0.56),
                       ),
                     ),
+                    if (searching)
+                      TextButton(
+                        onPressed: () => notifier.setSearchQuery(''),
+                        child: const Text('清除搜索'),
+                      ),
                   ],
                 ),
               ),
@@ -577,10 +592,10 @@ class LibraryPage extends ConsumerWidget {
                             ),
                           )
                         : _Cover(track: track),
-                    title: Text(
+                    title: _trackLabel(
                       track.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      query: query,
+                      accent: accent,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: isCurrent
@@ -589,10 +604,11 @@ class LibraryPage extends ConsumerWidget {
                         color: isCurrent ? accent : const Color(0xFFF0EEE8),
                       ),
                     ),
-                    subtitle: Text(
-                      '${track.artist} · ${track.album}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    subtitle: _trackLabel(
+                      track.artist,
+                      suffix: ' · ${track.album}',
+                      query: query,
+                      accent: accent,
                       style: TextStyle(
                         fontSize: 12,
                         color: Colors.white.withValues(alpha: 0.50),
@@ -674,6 +690,47 @@ class LibraryPage extends ConsumerWidget {
   }
 }
 
+Widget _trackLabel(
+  String text, {
+  String suffix = '',
+  required String query,
+  required Color accent,
+  required TextStyle style,
+}) {
+  final ranges = query.trim().isEmpty
+      ? const <({int start, int end})>[]
+      : findSearchHighlightRanges(text, query);
+  if (ranges.isEmpty) {
+    return Text(
+      '$text$suffix',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+  }
+  var offset = 0;
+  final spans = <TextSpan>[];
+  for (final range in ranges) {
+    if (offset < range.start) {
+      spans.add(TextSpan(text: text.substring(offset, range.start)));
+    }
+    spans.add(
+      TextSpan(
+        text: text.substring(range.start, range.end),
+        style: TextStyle(color: accent, fontWeight: FontWeight.w600),
+      ),
+    );
+    offset = range.end;
+  }
+  spans.add(TextSpan(text: '${text.substring(offset)}$suffix'));
+  return Text.rich(
+    TextSpan(children: spans),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: style,
+  );
+}
+
 class _Cover extends StatelessWidget {
   const _Cover({required this.track});
   final Track track;
@@ -699,6 +756,9 @@ class _Cover extends StatelessWidget {
             ? fallback
             : Image.file(
                 File(track.coverCachePath!),
+                cacheWidth: 96,
+                cacheHeight: 96,
+                filterQuality: FilterQuality.medium,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (_, _, _) => fallback,
@@ -745,8 +805,12 @@ class _LibrarySearchState extends State<_LibrarySearch> {
   @override
   void didUpdateWidget(covariant _LibrarySearch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_controller.text != widget.query) {
-      _controller.text = widget.query;
+    if (!_controller.value.isComposingRangeValid &&
+        _controller.text != widget.query) {
+      _controller.value = TextEditingValue(
+        text: widget.query,
+        selection: TextSelection.collapsed(offset: widget.query.length),
+      );
     }
   }
 
@@ -765,7 +829,7 @@ class _LibrarySearchState extends State<_LibrarySearch> {
       onChanged: widget.onChanged,
       style: const TextStyle(fontSize: 13, color: Color(0xFFF0EEE8)),
       decoration: InputDecoration(
-        hintText: '搜索歌名 / 歌手 / 专辑',
+        hintText: '搜索歌名 / 歌手 / 专辑 / 拼音首字母（支持空格分词）',
         hintStyle: TextStyle(
           fontSize: 12.5,
           color: Colors.white.withValues(alpha: 0.40),
