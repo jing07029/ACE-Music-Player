@@ -5,6 +5,7 @@
 .pub-cache/
 .flutter-plugins*
 build/
+release/
 coverage/
 *.symbols
 *.map.json
