@@ -34,6 +34,24 @@ void OffsetPlacementRect(RECT& rect, const MONITORINFO& monitor, int direction) 
   OffsetRect(&rect, direction * (monitor.rcWork.left - monitor.rcMonitor.left),
              direction * (monitor.rcWork.top - monitor.rcMonitor.top));
 }
+
+bool IsTaskbarWindowClass(HWND target) {
+  if (!target) return false;
+  HWND root = GetAncestor(target, GA_ROOT);
+  if (!root) root = target;
+  wchar_t cls[64] = {};
+  if (GetClassNameW(root, cls, ARRAYSIZE(cls)) == 0) return false;
+  return wcscmp(cls, L"Shell_TrayWnd") == 0 ||
+         wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0 ||
+         wcscmp(cls, L"TaskListThumbnailWnd") == 0 ||
+         wcscmp(cls, L"XamlExplorerHostIslandWindow") == 0;
+}
+
+bool IsCursorOnTaskbarUi() {
+  POINT pt;
+  if (!GetCursorPos(&pt)) return false;
+  return IsTaskbarWindowClass(WindowFromPoint(pt));
+}
 }
 
 #include <flutter/standard_method_codec.h>
@@ -310,15 +328,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (message == WM_SIZE && wparam == SIZE_MINIMIZED) {
       mini_was_minimized_ = true;
     }
-    // Shell activation is distinct from a click on the mini controls.
-    const bool shell_activation = message == WM_ACTIVATE &&
-                                  LOWORD(wparam) == WA_ACTIVE &&
-                                  !IsIconic(hwnd);
+    // Only treat WA_ACTIVE as an intentional restore when the cursor is on the
+    // Windows taskbar or preview thumbnail. Minimizing another app also sends
+    // WA_ACTIVE as Windows walks the Z-order, which must never pop open ACE.
+    const bool taskbar_activation = message == WM_ACTIVATE &&
+                                    LOWORD(wparam) == WA_ACTIVE &&
+                                    !IsIconic(hwnd) &&
+                                    IsCursorOnTaskbarUi();
+    if (message == WM_ACTIVATE && LOWORD(wparam) == WA_ACTIVE &&
+        !taskbar_activation && !mini_always_on_top_ && !IsIconic(hwnd)) {
+      SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
     const bool restored = message == WM_SIZE && wparam == SIZE_RESTORED &&
                           mini_was_minimized_ && !IsIconic(hwnd);
     const bool restore_command = message == WM_SYSCOMMAND &&
                                  (wparam & 0xFFF0) == SC_RESTORE;
-    if ((shell_activation || restored || restore_command) && mini_channel_ &&
+    if ((taskbar_activation || restored || restore_command) && mini_channel_ &&
         !mini_restore_requested_) {
       mini_restore_requested_ = true;
       mini_channel_->InvokeMethod("onTrayRestoreRequested", nullptr);

@@ -13,6 +13,7 @@ import 'package:ace_music_player/presentation/providers/lyric_provider.dart';
 import 'package:ace_music_player/presentation/providers/playback_provider.dart';
 import 'package:ace_music_player/presentation/providers/wallpaper_provider.dart';
 import 'package:ace_music_player/presentation/providers/window_provider.dart';
+import 'package:ace_music_player/presentation/shell/app_shell.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -258,5 +259,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PureListeningPage), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone shell uses sleek one-row mini player dock', (
+    tester,
+  ) async {
+    phone(tester);
+    library.index = LibraryIndex(tracks: tracks);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(const Color(0xFF67E8F9)),
+          home: const AppShell(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await container.read(playbackProvider.notifier).playQueue(tracks);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mobile-mini-dock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('playback-volume')), findsNothing);
+    await tester.tap(find.byTooltip('下一首'));
+    await tester.pumpAndSettle();
+    expect(container.read(playbackProvider).currentTrack?.id, tracks.last.id);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 }

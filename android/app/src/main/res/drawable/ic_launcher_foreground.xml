@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ACE Music Player Adaptive Foreground (108x108dp viewport).
+  Visual emblem is strictly confined inside a 46dp diameter core (r=23dp around 54,54),
+  leaving ~29dp safe breathing space on every edge so OPPO ColorOS / Android launchers
+  render it at balanced native flagship proportions (never zoomed/oversized).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Deep vinyl disc base (diameter 46dp: 31..77) -->
+    <path
+        android:fillColor="#FF111927"
+        android:pathData="M54,54m-23,0a23,23 0,1 1,46 0a23,23 0,1 1,-46 0" />
+    <!-- Outer precision hairline ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#DDE5C27A"
+        android:strokeWidth="1.7"
+        android:pathData="M54,54m-22.2,0a22.2,22.2 0,1 1,44.4 0a22.2,22.2 0,1 1,-44.4 0" />
+    <!-- Subtle acoustic groove arc (top-left) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#52FFFFFF"
+        android:strokeWidth="1.0"
+        android:strokeLineCap="round"
+        android:pathData="M37.5,47.5 A17.5,17.5 0 0,1 57.5,36.8" />
+    <!-- Subtle acoustic groove arc (bottom-right) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#4067E8F9"
+        android:strokeWidth="1.0"
+        android:strokeLineCap="round"
+        android:pathData="M70.5,60.5 A17.5,17.5 0 0,1 50.5,71.2" />
+    <!-- Crisp centered champagne-gold lossless play prism -->
+    <path
+        android:fillColor="#FFF2D696"
+        android:pathData="M48.5,44.6 L64.2,54.0 L48.5,63.4 Z" />
+    <!-- Delicate accent dot -->
+    <path
+        android:fillColor="#FF67E8F9"
+        android:pathData="M68.2,40.8m-1.7,0a1.7,1.7 0,1 1,3.4 0a1.7,1.7 0,1 1,-3.4 0" />
+</vector>

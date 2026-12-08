@@ -238,7 +238,7 @@ class AceMediaPlaybackService : Service() {
             .setContentTitle(meta.title)
             .setContentText(meta.artist)
             .setSubText(meta.album)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_stat_ace_music)
             .setLargeIcon(artwork)
             .setContentIntent(contentIntent)
             .setDeleteIntent(actionIntent("stop", 4))

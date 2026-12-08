@@ -76,6 +76,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final isFullScreen = ref.watch(
       windowProvider.select((s) => s.preferences.fullScreen),
     );
+    final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
     ref.listen(windowProvider.select((s) => s.isDesktopMiniMode), (_, mini) {
       if (mini) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -100,8 +101,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final wide = constraints.maxWidth >= 900;
+                    final compactMobile = !desktop && !wide;
                     return Padding(
-                      padding: EdgeInsets.all(wide ? 20 : 10),
+                      padding: wide
+                          ? const EdgeInsets.all(20)
+                          : (compactMobile
+                                ? const EdgeInsets.fromLTRB(8, 4, 8, 6)
+                                : const EdgeInsets.all(10)),
                       child: Column(
                         children: [
                           Expanded(
@@ -117,16 +123,28 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 ],
                                 Expanded(
                                   child: GlassPanel(
+                                    borderRadius: BorderRadius.circular(
+                                      compactMobile ? 14 : 10,
+                                    ),
                                     blurSigma: 0,
                                     tintOpacity: 0.44,
                                     child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        22,
-                                        18,
-                                        22,
-                                        12,
+                                      padding: compactMobile
+                                          ? const EdgeInsets.fromLTRB(
+                                              14,
+                                              12,
+                                              14,
+                                              6,
+                                            )
+                                          : const EdgeInsets.fromLTRB(
+                                              22,
+                                              18,
+                                              22,
+                                              12,
+                                            ),
+                                      child: _content(
+                                        compactMobile: compactMobile,
                                       ),
-                                      child: _content(),
                                     ),
                                   ),
                                 ),
@@ -135,14 +153,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                           ),
                           // Keep transport available in fullscreen.
                           ...[
-                            const SizedBox(height: 14),
+                            SizedBox(height: compactMobile ? 8 : 14),
                             PlaybackBar(
                               onOpenLyrics: () => _select(3),
                               onOpenPureStage: _openPureStage,
                             ),
                           ],
                           if (!wide) ...[
-                            const SizedBox(height: 8),
+                            SizedBox(height: compactMobile ? 6 : 8),
                             _compactNavBar(),
                           ],
                         ],
@@ -288,9 +306,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget _compactNavBar() {
     final accent = Theme.of(context).colorScheme.primary;
     return GlassPanel(
-      tintOpacity: 0.65,
+      borderRadius: const BorderRadius.all(Radius.circular(14)),
+      tintOpacity: 0.68,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
@@ -298,24 +317,39 @@ class _AppShellState extends ConsumerState<AppShell> {
               Expanded(
                 child: InkWell(
                   onTap: () => _select(i),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(10),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        AceIcon(
-                          _icons[i],
-                          size: 17,
-                          color: i == _selectedIndex ? accent : Colors.white60,
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: i == _selectedIndex
+                                ? accent.withValues(alpha: 0.16)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: AceIcon(
+                            _icons[i],
+                            size: 16,
+                            color: i == _selectedIndex
+                                ? accent
+                                : Colors.white60,
+                          ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 2),
                         Text(
                           _compactLabels[i],
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 10,
                             fontWeight: i == _selectedIndex
                                 ? FontWeight.w600
                                 : FontWeight.w400,
@@ -335,7 +369,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
-  Widget _content() {
+  Widget _content({bool compactMobile = false}) {
     final library = _selectedIndex < 2;
     final page = library
         ? LibraryPage(
@@ -363,25 +397,27 @@ class _AppShellState extends ConsumerState<AppShell> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _subHeaders[_selectedIndex],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontFamily: 'monospace',
-                      letterSpacing: 1.5,
-                      color: Colors.white.withValues(alpha: 0.42),
+                  if (!compactMobile) ...[
+                    Text(
+                      _subHeaders[_selectedIndex],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontFamily: 'monospace',
+                        letterSpacing: 1.5,
+                        color: Colors.white.withValues(alpha: 0.42),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
+                    const SizedBox(height: 4),
+                  ],
                   Text(
                     _labels[_selectedIndex],
-                    style: const TextStyle(
-                      fontSize: 26,
+                    style: TextStyle(
+                      fontSize: compactMobile ? 20 : 26,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                      color: Color(0xFFF6F4EE),
+                      letterSpacing: compactMobile ? 0.2 : 0.4,
+                      color: const Color(0xFFF6F4EE),
                     ),
                   ),
                 ],
@@ -389,7 +425,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: compactMobile ? 8 : 12),
         Divider(height: 1, color: Colors.white.withValues(alpha: 0.10)),
         Expanded(
           child: AnimatedSwitcher(

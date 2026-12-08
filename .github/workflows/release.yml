@@ -1,0 +1,100 @@
+name: Release ACE Music Player
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build windows --release
+      - name: Package Windows x64 zip
+        shell: pwsh
+        run: |
+          $tag = if ("${{ inputs.tag }}" -ne "") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "dist\ACE-Music-Player-$tag-windows-x64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/*.zip
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release --target-platform android-arm64 --split-per-abi
+      - run: flutter build apk --release
+      - name: Collect Android APKs
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="${{ github.ref_name }}"; fi
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/ACE-Music-Player-${TAG}-android-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/ACE-Music-Player-${TAG}-android-universal.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: dist/*.apk
+
+  publish-release:
+    needs: [build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: ACE Music Player ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/*
+          body: |
+            ## ACE Music Player ${{ inputs.tag || github.ref_name }}
+
+            纯本地无损音乐播放器首个正式版本（Windows + Android 双端，**零登录、零联网、零推荐流**）。
+
+            ### 主要亮点
+            - **Windows 高精共享无损（默认）+ 手动 WASAPI 独占直通**：原生读取系统 `MixFormat`，应用内 128-tap 64-bit Kaiser 重采样匹配系统采样率并预留 `-0.6 dB` 避开 Windows 限幅失真；手动独占支持安全软件音量、彻底销毁释放句柄与原位续播。
+            - **10 段 ISO 均衡器与实时信号路径诊断**：双精度滤波 + 8 套预设 + 动态响度均衡。
+            - **离线智能本地搜索**：支持自由空格多词跨字段检索、繁简互通、全拼与拼音首字母、拼写容错、相关性排序与命中关键词高亮（移除全局快捷键，中文输入法零干扰）。
+            - **Windows 桌面悬浮窗与系统托盘**：流光圆角小窗、滚轮调音、仅贴桌面底层不遮挡他软，修复最小化其他窗口时误恢复主窗口的问题。
+            - **Android 端原生适配（零 `INTERNET` 权限）**：原生 SAF 选目录与常用音乐目录一键扫描、前台媒体通知栏/锁屏控制、音频焦点闪避、拔耳机自动暂停、单行紧凑底部悬浮播放条与标准 Adaptive Icon（适配 OPPO ColorOS 等桌面图标规范）。
+
+            ### 下载说明
+            - **Windows x64**：`ACE-Music-Player-${{ inputs.tag || github.ref_name }}-windows-x64.zip`（解压后直接运行 `ace_music_player.exe`）
+            - **Android 手机（推荐 64 位精简版）**：`ACE-Music-Player-${{ inputs.tag || github.ref_name }}-android-arm64.apk`
+            - **Android 通用版（全架构）**：`ACE-Music-Player-${{ inputs.tag || github.ref_name }}-android-universal.apk`

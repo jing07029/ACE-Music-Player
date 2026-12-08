@@ -355,14 +355,16 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
       ),
     );
 
+    final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
     return RepaintBoundary(
       child: GlassPanel(
-        borderRadius: const BorderRadius.all(Radius.circular(8)),
+        borderRadius: BorderRadius.all(Radius.circular(desktop ? 8 : 14)),
         blurSigma: 16,
-        tintOpacity: 0.68,
+        tintOpacity: 0.72,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 800;
+            final mobileDock = !desktop && constraints.maxWidth < 600;
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -377,7 +379,7 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                         key: const ValueKey('playback-progress'),
                         value: displayPosition(position),
                         max: maximum > 0 ? maximum : 1,
-                        height: 10,
+                        height: mobileDock ? 6 : 10,
                         trackHeight: 2.0,
                         hoverTrackHeight: 4.5,
                         onChangeStart: track == null || maximum <= 0
@@ -401,7 +403,9 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                   ),
                 ),
                 Padding(
-                  padding: EdgeInsets.fromLTRB(14, 4, 14, wide ? 10 : 8),
+                  padding: mobileDock
+                      ? const EdgeInsets.fromLTRB(10, 4, 10, 8)
+                      : EdgeInsets.fromLTRB(14, 4, 14, wide ? 10 : 8),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -421,6 +425,32 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                             ),
                             const SizedBox(width: 12),
                             volumeControl(148),
+                          ],
+                        )
+                      else if (mobileDock)
+                        Row(
+                          key: const ValueKey('mobile-mini-dock'),
+                          children: [
+                            trackInfo,
+                            const SizedBox(width: 6),
+                            AceIconButton(
+                              icon: state.isPlaying
+                                  ? AceIconType.pause
+                                  : AceIconType.play,
+                              tooltip: state.isPlaying ? '暂停' : '播放',
+                              size: 36,
+                              iconSize: 16,
+                              primaryFilled: true,
+                              onPressed: notifier.togglePlayPause,
+                            ),
+                            const SizedBox(width: 4),
+                            AceIconButton(
+                              icon: AceIconType.nextTrack,
+                              tooltip: '下一首',
+                              size: 32,
+                              iconSize: 15,
+                              onPressed: track == null ? null : notifier.next,
+                            ),
                           ],
                         )
                       else ...[
