@@ -8,12 +8,14 @@ double volume({
   bool allow = true,
   double headroom = 0,
   double compensation = 0,
+  double limiterHeadroom = 0,
   bool muted = false,
 }) => computeEffectiveMpvVolume(
   userVolume: user,
   exclusive: exclusive,
   allowSoftwareVolume: allow,
   dspHeadroomDb: headroom,
+  sharedLimiterHeadroomDb: limiterHeadroom,
   exclusiveSystemCompensationDb: compensation,
   exclusiveSystemMuted: muted,
 );
@@ -56,6 +58,39 @@ void main() {
     expect(volume(exclusive: false, muted: true), 65);
     expect(volume(exclusive: false, headroom: 18), closeTo(32.57717019, 1e-8));
   });
+
+  test(
+    'shared limiter and EQ headroom take the maximum, with exclusive bypass',
+    () {
+      const limiter = windowsSharedLimiterHeadroomDb;
+      final attenuated = volume(
+        user: 1,
+        exclusive: false,
+        limiterHeadroom: limiter,
+      );
+      expect(attenuated, closeTo(97.7237221, 1e-7));
+      expect(
+        volume(
+          user: 1,
+          exclusive: false,
+          headroom: 0.3,
+          limiterHeadroom: limiter,
+        ),
+        attenuated,
+      );
+      expect(
+        volume(
+          user: 1,
+          exclusive: false,
+          headroom: 4.4,
+          limiterHeadroom: limiter,
+        ),
+        volume(user: 1, exclusive: false, headroom: 4.4),
+      );
+      expect(volume(user: 1, limiterHeadroom: limiter), 100.0);
+      expect(volume(user: 0, exclusive: false, limiterHeadroom: limiter), 0.0);
+    },
+  );
 
   test('out of range and nonfinite input are sanitized', () {
     expect(volume(user: double.nan, compensation: double.infinity), 80);

@@ -15,6 +15,12 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   double _dspHeadroomDb = 0;
   double _systemCompensationDb = 0;
   bool _systemMuted = false;
+  int? _sharedMixSampleRate;
+  double _sharedLimiterHeadroomDb = Platform.isWindows
+      ? windowsSharedLimiterHeadroomDb
+      : 0;
+  String? _currentFilePath;
+  bool _reopeningOutput = false;
   bool _exclusive = false, _allowSoftwareVolume = true, _replayGain = false;
   Future<void> _outputChange = Future.value();
   String _filterGraph = '';
@@ -39,11 +45,14 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     yield* _devices.stream;
   }
 
+  double get _volumeForOutput => _ducked ? _userVolume * 0.25 : _userVolume;
+
   double _effectiveMpvVolume() => computeEffectiveMpvVolume(
-    userVolume: _ducked ? _userVolume * 0.25 : _userVolume,
+    userVolume: _volumeForOutput,
     exclusive: _exclusive,
     allowSoftwareVolume: _allowSoftwareVolume,
     dspHeadroomDb: _dspHeadroomDb,
+    sharedLimiterHeadroomDb: _sharedLimiterHeadroomDb,
     exclusiveSystemCompensationDb: _systemCompensationDb,
     exclusiveSystemMuted: _systemMuted,
   );
@@ -78,7 +87,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   }
 
   Future<void> _refreshSignal() async {
-    if (_disposed || _refreshing) return;
+    if (_disposed || _refreshing || _reopeningOutput) return;
     if (_player.platform case final NativePlayer native) {
       _refreshing = true;
       try {
@@ -105,7 +114,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         final filter = await read('af');
         final replayGain = await read('replaygain');
         final volume = double.tryParse(await read('volume'));
-        if (_disposed) return;
+        if (_disposed || _reopeningOutput) return;
         _signal = AudioSignalPath.evaluate(
           source: source,
           output: output,
@@ -120,6 +129,8 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
               Platform.isWindows && _exclusive && exclusive == 'yes',
           dspActive: filter.isNotEmpty && filter != '[]',
           replayGainActive: replayGain.isNotEmpty && replayGain != 'no',
+          sharedMixSampleRate: _exclusive ? null : _sharedMixSampleRate,
+          sharedLimiterHeadroomDb: _exclusive ? 0 : _sharedLimiterHeadroomDb,
           softwareVolumeActive: volume == null || (volume - 100).abs() > 0.001,
         );
         _signals.add(_signal);
@@ -138,13 +149,13 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         'audio-display': 'no',
         'cache': 'no',
         'cache-on-disk': 'no',
-        'audio-swresample-o': 'filter_size=128,phase_shift=12,cutoff=0.97,kaiser_beta=12,linear_interp=1,dither_method=triangular_hp',
+        'audio-swresample-o': 'filter_size=128,phase_shift=12,cutoff=0.97,filter_type=kaiser,kaiser_beta=12,linear_interp=1,internal_sample_fmt=dblp,dither_method=triangular_hp',
         'audio-buffer': '0.5',
         'audio-pitch-correction': 'no',
         'audio-normalize-downmix': 'no',
         'audio-channels': 'auto',
         'gapless-audio': 'yes',
-        'audio-stream-silence': 'yes',
+        'audio-stream-silence': 'no',
         'volume-max': '100',
       }.entries) {
         try {
@@ -218,13 +229,17 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   }
 
   @override
-  Stream<Duration> get positionStream => _player.stream.position;
+  Stream<Duration> get positionStream =>
+      _player.stream.position.where((_) => !_reopeningOutput);
   @override
-  Stream<Duration> get durationStream => _player.stream.duration;
+  Stream<Duration> get durationStream =>
+      _player.stream.duration.where((_) => !_reopeningOutput);
   @override
-  Stream<bool> get playingStream => _player.stream.playing;
+  Stream<bool> get playingStream =>
+      _player.stream.playing.where((_) => !_reopeningOutput);
   @override
-  Stream<bool> get completedStream => _player.stream.completed;
+  Stream<bool> get completedStream =>
+      _player.stream.completed.where((_) => !_reopeningOutput);
   @override
   Stream<double> get volumeStream =>
       _player.stream.volume.map((_) => _userVolume);
@@ -232,22 +247,24 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   Stream<String> get errorStream =>
       _player.stream.error.where((error) => !isNonFatalVideoError(error));
   @override
-  Future<void> open(String filePath, {bool play = true}) async {
-    if (!await File(filePath).exists()) {
-      throw FileSystemException('音频文件不存在', filePath);
-    }
-    await _ready;
-    await _player.open(Media(filePath), play: play);
-  }
+  Future<void> open(String filePath, {bool play = true}) =>
+      _changeOutput(() async {
+        if (!await File(filePath).exists()) {
+          throw FileSystemException('音频文件不存在', filePath);
+        }
+        await _player.open(Media(filePath), play: play);
+        _currentFilePath = filePath;
+      });
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() => _changeOutput(_player.play);
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() => _changeOutput(_player.pause);
   @override
-  Future<void> playOrPause() => _player.playOrPause();
+  Future<void> playOrPause() => _changeOutput(_player.playOrPause);
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) =>
+      _changeOutput(() => _player.seek(position));
   @override
   Future<void> setVolume(double volume) => _changeOutput(() async {
     _userVolume = volume.isFinite ? volume.clamp(0.0, 1.0) : 0.8;
@@ -267,20 +284,114 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     if (!_exclusive) await _writeVolume(_effectiveMpvVolume());
   });
 
+  Future<void> _reconfigureOutput(
+    Future<void> Function() configure, {
+    bool releaseDelay = false,
+  }) async {
+    final filePath = _currentFilePath;
+    final playback = _player.state;
+    if (filePath == null ||
+        playback.playlist.medias.isEmpty ||
+        playback.completed) {
+      await configure();
+      return;
+    }
+
+    _reopeningOutput = true;
+    try {
+      await _player.stop();
+      if (releaseDelay) {
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+      }
+      try {
+        await configure();
+      } finally {
+        if (!_disposed && await File(filePath).exists()) {
+          await _player.open(
+            Media(
+              filePath,
+              start: playback.position > Duration.zero
+                  ? playback.position
+                  : null,
+            ),
+            play: playback.playing,
+          );
+        }
+      }
+    } finally {
+      _reopeningOutput = false;
+      _scheduleRefresh();
+    }
+  }
+
   @override
-  Future<void> setAudioDevice(String deviceId) async {
-    if (_disposed) return;
-    await _ready;
+  Future<void> setAudioDevice(String deviceId) => _changeOutput(() async {
     if (_player.platform case final NativePlayer native) {
       final id = deviceId.trim().isEmpty ? 'auto' : deviceId;
       if (await native.getProperty('audio-device') == id) return;
-      try {
-        await native.setProperty('audio-device', id);
-      } catch (_) {
-        await native.setProperty('audio-device', 'auto');
+
+      Future<void> selectDevice() async {
+        try {
+          await native.setProperty('audio-device', id);
+        } catch (_) {
+          await native.setProperty('audio-device', 'auto');
+        }
+      }
+
+      if (_exclusive) {
+        await _reconfigureOutput(selectDevice);
+      } else {
+        await selectDevice();
       }
       _scheduleRefresh();
     }
+  });
+
+  int? _validMixRate(int? rate) =>
+      rate != null && rate >= 8000 && rate <= 384000 ? rate : null;
+
+  @override
+  Future<void> setSharedOutputTarget({
+    int? mixSampleRate,
+    double limiterHeadroomDb = 0,
+  }) => _changeOutput(() async {
+    if (!Platform.isWindows) return;
+    if (_player.platform case final NativePlayer native) {
+      final rate = _validMixRate(mixSampleRate);
+      final headroom = _sanitizeCompensation(limiterHeadroomDb);
+      if (rate == _sharedMixSampleRate &&
+          headroom == _sharedLimiterHeadroomDb) {
+        return;
+      }
+      if (!_exclusive && rate != _sharedMixSampleRate) {
+        await native.setProperty('audio-samplerate', '${rate ?? 0}');
+      }
+      _sharedMixSampleRate = rate;
+      _sharedLimiterHeadroomDb = headroom;
+      if (!_exclusive) await _writeVolume(_effectiveMpvVolume());
+      _scheduleRefresh();
+    }
+  });
+
+  Future<void> _writeOutputMode(
+    NativePlayer native,
+    bool exclusive,
+    int? sharedRate,
+  ) async {
+    final mode = exclusive ? 'yes' : 'no';
+    await native.setProperty('audio-exclusive', mode);
+    if (await native.getProperty('audio-exclusive') != mode) {
+      throw StateError('无法切换 WASAPI 输出模式');
+    }
+    await native.setProperty(
+      'audio-samplerate',
+      '${exclusive ? 0 : sharedRate ?? 0}',
+    );
+    await native.setProperty('af', exclusive ? '' : _filterGraph);
+    await native.setProperty(
+      'replaygain',
+      !exclusive && _replayGain ? 'track' : 'no',
+    );
   }
 
   @override
@@ -289,50 +400,54 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     bool allowSoftwareVolume = true,
     double systemCompensationDb = 0.0,
     bool systemMuted = false,
+    int? sharedMixSampleRate,
   }) => _changeOutput(() async {
     if (!Platform.isWindows) return;
     if (_player.platform case final NativePlayer native) {
       final prevVol = _effectiveMpvVolume();
       final compensation = _sanitizeCompensation(systemCompensationDb);
+      final rate = sharedMixSampleRate == null
+          ? _sharedMixSampleRate
+          : _validMixRate(sharedMixSampleRate);
       final nextVol = computeEffectiveMpvVolume(
-        userVolume: _userVolume,
+        userVolume: _volumeForOutput,
         exclusive: enabled,
         allowSoftwareVolume: allowSoftwareVolume,
         dspHeadroomDb: _dspHeadroomDb,
+        sharedLimiterHeadroomDb: _sharedLimiterHeadroomDb,
         exclusiveSystemCompensationDb: compensation,
         exclusiveSystemMuted: systemMuted,
       );
-      // mpv can reconfigure the output while changing audio options.
-      if (nextVol < prevVol) await _writeVolume(nextVol);
-      if (enabled) {
-        await native.setProperty('af', '');
-        await native.setProperty('replaygain', 'no');
-      }
-      if (enabled != _exclusive) {
-        final mode = enabled ? 'yes' : 'no';
-        await native.setProperty('audio-exclusive', mode);
-        if (await native.getProperty('audio-exclusive') != mode) {
-          throw StateError('无法切换 WASAPI 输出模式');
+
+      Future<void> apply() async {
+        if (nextVol < prevVol) await _writeVolume(nextVol);
+        if (enabled != _exclusive) {
+          try {
+            await _writeOutputMode(native, enabled, rate);
+            if (nextVol > prevVol) await _writeVolume(nextVol);
+          } catch (_) {
+            await _writeOutputMode(native, _exclusive, _sharedMixSampleRate);
+            await _writeVolume(prevVol);
+            rethrow;
+          }
+        } else {
+          if (!enabled && rate != _sharedMixSampleRate) {
+            await native.setProperty('audio-samplerate', '${rate ?? 0}');
+          }
+          if (nextVol > prevVol) await _writeVolume(nextVol);
         }
+        _sharedMixSampleRate = rate;
+        _exclusive = enabled;
+        _allowSoftwareVolume = allowSoftwareVolume;
+        _systemCompensationDb = compensation;
+        _systemMuted = systemMuted;
       }
-      if (!enabled) {
-        await native.setProperty('af', _filterGraph);
-        await native.setProperty('replaygain', _replayGain ? 'track' : 'no');
-      }
-      if (enabled && nextVol >= prevVol) await _writeVolume(nextVol);
-      // Filters and volume policy can change independently from the endpoint.
+
       if (enabled != _exclusive) {
-        try {
-          await native.command(['ao-reload']);
-        } catch (_) {
-          /* Safe fallback if idle or unsupported. */
-        }
+        await _reconfigureOutput(apply, releaseDelay: _exclusive && !enabled);
+      } else {
+        await apply();
       }
-      _exclusive = enabled;
-      _allowSoftwareVolume = allowSoftwareVolume;
-      _systemCompensationDb = compensation;
-      _systemMuted = systemMuted;
-      if (!enabled && nextVol > prevVol) await _writeVolume(nextVol);
       _scheduleRefresh();
     }
   });
@@ -355,14 +470,15 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   });
 
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() => _changeOutput(() async {
+    _currentFilePath = null;
+    await _player.stop();
+  });
   @override
-  Future<void> setAudioFilter(String filterGraph) async {
+  Future<void> setAudioFilter(String filterGraph) => _changeOutput(() async {
     _filterGraph = filterGraph;
-    if (_disposed) return;
     if (_player.platform case final NativePlayer native) {
       try {
-        await _ready;
         if (_exclusive) return;
         await native.setProperty('af', filterGraph);
         _scheduleRefresh();
@@ -374,15 +490,13 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         }
       }
     }
-  }
+  });
 
   @override
-  Future<void> setReplayGain(bool enabled) async {
+  Future<void> setReplayGain(bool enabled) => _changeOutput(() async {
     _replayGain = enabled;
-    if (_disposed) return;
     if (_player.platform case final NativePlayer native) {
       try {
-        await _ready;
         await native.setProperty('replaygain-clip', 'no');
         await native.setProperty('replaygain-preamp', '0');
         await native.setProperty('replaygain-fallback', '-3');
@@ -397,7 +511,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         }
       }
     }
-  }
+  });
 
   @override
   Future<void> dispose() async {

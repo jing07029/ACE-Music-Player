@@ -1,7 +1,6 @@
 enum AudioExclusiveMode {
-  off('共享混音模式'),
-  autoWhenSolo('智能自动独占（仅本软件发声时无损直通）'),
-  always('始终强制 WASAPI 独占');
+  off('高精共享无损（推荐）'),
+  always('WASAPI 独占直通（纯听歌）');
 
   const AudioExclusiveMode(this.displayName);
   final String displayName;

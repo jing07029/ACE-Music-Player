@@ -5,10 +5,19 @@ class EndpointVolumeSnapshot {
     this.muted = false,
     this.scalar = 1.0,
     this.levelDb = 0.0,
+    this.mixSampleRate = 0,
+    this.mixChannels = 0,
+    this.mixBitsPerSample = 0,
+    this.mixIsFloat = false,
   });
 
   final bool available, hasHardwareVolume, muted;
   final double scalar, levelDb;
+  final int mixSampleRate, mixChannels, mixBitsPerSample;
+  final bool mixIsFloat;
+
+  bool get hasValidMixSampleRate =>
+      mixSampleRate >= 8000 && mixSampleRate <= 384000;
 
   double get exclusiveCompensationDb =>
       available &&

@@ -53,6 +53,11 @@ void main() {
       }).exclusiveMode,
       AudioExclusiveMode.off,
     );
+    expect(
+      AudioEffectConfig.fromJson({'exclusiveMode': 'autoWhenSolo'})
+          .exclusiveMode,
+      AudioExclusiveMode.off,
+    );
     for (final mode in AudioExclusiveMode.values) {
       final config = AudioEffectConfig.forPreset(AudioEffectPreset.bassBoost)
           .copyWith(exclusiveMode: mode);
@@ -187,6 +192,31 @@ void main() {
     expect(evaluate(rate: null).verdict, AudioSignalVerdict.idle);
     expect(evaluate().source.displayText, '44.1 kHz / s16 / stereo');
   });
+  test(
+    'WASAPI shared verdict reports the matched system rate and headroom',
+    () {
+      AudioSignalPath evaluate(int mixRate, {bool dspActive = false}) =>
+          AudioSignalPath.evaluate(
+            source: const AudioFormatSnapshot(sampleRate: 44100),
+            output: const AudioFormatSnapshot(sampleRate: 48000),
+            driver: 'WASAPI',
+            sharedMixSampleRate: mixRate,
+            sharedLimiterHeadroomDb: 0.6,
+            dspActive: dspActive,
+          );
+
+      final matched = evaluate(48000);
+      expect(matched.verdict, AudioSignalVerdict.highPrecisionShared);
+      expect(matched.sharedMixSampleRate, 48000);
+      expect(matched.sharedLimiterHeadroomDb, 0.6);
+      expect(matched.detail, contains('48.0 kHz · -0.6 dB'));
+      expect(evaluate(96000).verdict, AudioSignalVerdict.sharedMixer);
+      expect(
+        evaluate(48000, dspActive: true).verdict,
+        AudioSignalVerdict.dspProcessed,
+      );
+    },
+  );
   test('defaults, clamps, immutable fixed bands and manual custom', () {
     final defaults = AudioEffectConfig.defaults;
     expect(defaults.enabled, false);

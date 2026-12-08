@@ -4,12 +4,11 @@
 #include <dwmapi.h>
 #include <optional>
 #include <shellapi.h>
+#include "audio_session_monitor.h"
 #include "resource.h"
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 101;
-constexpr UINT kSmtcReadyMessage = WM_APP + 102;
 constexpr UINT_PTR kQuitTimer = 101;
-constexpr UINT_PTR kSmtcTimer = 102;
 constexpr DWORD kDefaultCorners = 0;
 constexpr DWORD kRoundedCorners = 2;
 constexpr DWORD kCornerPreference = 33;
@@ -50,7 +49,12 @@ flutter::EncodableValue EncodeEndpointVolume(const EndpointVolumeInfo& volume) {
        EncodableValue(volume.has_hardware_volume)},
       {EncodableValue("muted"), EncodableValue(volume.muted)},
       {EncodableValue("scalar"), EncodableValue(volume.scalar)},
-      {EncodableValue("levelDb"), EncodableValue(volume.level_db)}});
+      {EncodableValue("levelDb"), EncodableValue(volume.level_db)},
+      {EncodableValue("mixSampleRate"), EncodableValue(volume.mix_sample_rate)},
+      {EncodableValue("mixChannels"), EncodableValue(volume.mix_channels)},
+      {EncodableValue("mixBitsPerSample"),
+       EncodableValue(volume.mix_bits_per_sample)},
+      {EncodableValue("mixIsFloat"), EncodableValue(volume.mix_is_float)}});
 }
 }
 
@@ -207,20 +211,13 @@ bool FlutterWindow::OnCreate() {
   audio_sessions_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "ace_music_player/audio_sessions",
       &flutter::StandardMethodCodec::GetInstance());
-  audio_sessions_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+  audio_sessions_channel_->SetMethodCallHandler([](const auto& call, auto result) {
     const auto* id = call.arguments() ? std::get_if<std::string>(call.arguments()) : nullptr;
     if (call.method_name() == "queryEndpointVolume") {
       result->Success(EncodeEndpointVolume(QueryEndpointVolume(id ? *id : "")));
       return;
     }
-    if (call.method_name() != "queryOtherActiveSessions") { result->NotImplemented(); return; }
-    const auto hwnd = GetHandle();
-    FinishAudioSessionsQuery(hwnd, true);
-    smtc_generation_ = RequestSmtcSnapshot(hwnd, kSmtcReadyMessage);
-    audio_sessions_snapshot_ = QueryOtherActiveSessions(id ? *id : "");
-    audio_sessions_result_ = std::move(result);
-    const bool timer_started = SetTimer(hwnd, kSmtcTimer, kSmtcTimeoutMs, nullptr) != 0;
-    FinishAudioSessionsQuery(hwnd, !timer_started);
+    result->NotImplemented();
   });
   CreateTrayIcon();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -237,35 +234,9 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
-void FlutterWindow::FinishAudioSessionsQuery(HWND hwnd, bool allow_cached) {
-  if (!audio_sessions_result_) return;
-  auto apps = ReadSmtcSnapshot(smtc_generation_, allow_cached);
-  if (!apps) return;
-  KillTimer(hwnd, kSmtcTimer);
-  auto result = std::move(audio_sessions_result_);
-  auto& snapshot = audio_sessions_snapshot_;
-  snapshot.smtc_playing_apps = std::move(*apps);
-  flutter::EncodableList audible, active, names, all_pids, smtc_apps;
-  for (auto pid : snapshot.audible_pids) audible.emplace_back(pid);
-  for (auto pid : snapshot.active_unmuted_pids) active.emplace_back(pid);
-  for (const auto& name : snapshot.active_app_names) names.emplace_back(name);
-  for (auto pid : snapshot.all_session_pids) all_pids.emplace_back(pid);
-  for (const auto& app : snapshot.smtc_playing_apps) smtc_apps.emplace_back(app);
-  result->Success(flutter::EncodableValue(flutter::EncodableMap{
-      {flutter::EncodableValue("audiblePids"), flutter::EncodableValue(audible)},
-      {flutter::EncodableValue("activeUnmutedPids"), flutter::EncodableValue(active)},
-      {flutter::EncodableValue("activeAppNames"), flutter::EncodableValue(names)},
-      {flutter::EncodableValue("allSessionPids"), flutter::EncodableValue(all_pids)},
-      {flutter::EncodableValue("smtcPlayingApps"), flutter::EncodableValue(smtc_apps)},
-      {flutter::EncodableValue("endpointVolume"),
-       EncodeEndpointVolume(snapshot.endpoint_volume)}}));
-}
-
 void FlutterWindow::OnDestroy() {
   Shell_NotifyIconW(NIM_DELETE, &tray_icon_);
   KillTimer(GetHandle(), kQuitTimer);
-  KillTimer(GetHandle(), kSmtcTimer);
-  audio_sessions_result_.reset();
   audio_sessions_channel_.reset();
   mini_channel_.reset();
   if (flutter_controller_) {
@@ -282,10 +253,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (desktop_mini_mode_ && message == WM_NCCALCSIZE) return 0;
   static const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
   if (message == taskbar_created) { CreateTrayIcon(); return 0; }
-  if (message == kSmtcReadyMessage || (message == WM_TIMER && wparam == kSmtcTimer)) {
-    FinishAudioSessionsQuery(hwnd, message == WM_TIMER);
-    return 0;
-  }
   if (message == WM_TIMER && wparam == kQuitTimer) {
     DestroyWindow(hwnd);
     ExitProcess(EXIT_SUCCESS);

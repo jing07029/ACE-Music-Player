@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:math' as math;
 
 import '../../core/platform/local_file_picker.dart';
 import '../../core/utils/audio_filter_builder.dart';
@@ -19,6 +19,7 @@ class SettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final audio = ref.watch(audioEffectProvider);
     final config = audio.config;
+    final windowsAudio = ref.watch(windowsAudioOutputProvider);
     final effects = ref.read(audioEffectProvider.notifier);
     final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
     final window = desktop ? ref.watch(windowProvider) : null;
@@ -115,11 +116,32 @@ class SettingsPage extends ConsumerWidget {
       ],
     );
 
+    final mixRate = audio.signalPath.sharedMixSampleRate;
+    final mixMatched =
+        mixRate != null &&
+        audio.signalPath.driver.toLowerCase() == 'wasapi' &&
+        audio.signalPath.output.sampleRate == mixRate;
+    final headroom = math.max(
+      computeDspHeadroomDb(
+        config,
+        exclusiveActive: audio.effectiveExclusiveActive,
+      ),
+      audio.effectiveExclusiveActive
+          ? 0.0
+          : audio.signalPath.sharedLimiterHeadroomDb,
+    );
+    final signalSummary = [
+      if (mixMatched) '128-tap 匹配系统 ${mixRate / 1000} kHz',
+      if (!audio.effectiveExclusiveActive)
+        '防削波余量 -${headroom.toStringAsFixed(1)} dB',
+    ].join(' · ');
+
     final verdictColor = switch (audio.signalPath.verdict) {
       AudioSignalVerdict.mobileDirect => const Color(0xFF4ADE80),
       AudioSignalVerdict.bitPerfect => const Color(0xFF4ADE80),
       AudioSignalVerdict.exclusiveResampled => const Color(0xFF60A5FA),
       AudioSignalVerdict.exclusiveSoftwareVolume => const Color(0xFF38BDF8),
+      AudioSignalVerdict.highPrecisionShared => const Color(0xFF2DD4BF),
       AudioSignalVerdict.sharedMixer => const Color(0xFFFBBF24),
       AudioSignalVerdict.dspProcessed => accent,
       AudioSignalVerdict.idle => Colors.white60,
@@ -209,27 +231,17 @@ class SettingsPage extends ConsumerWidget {
                     color: Colors.white.withValues(alpha: 0.78),
                   ),
                 ),
-                if (audio.smartExclusiveHint != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Text(
-                      audio.smartExclusiveHint!,
-                      key: const ValueKey('smart-exclusive-hint'),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: accent.withValues(alpha: 0.92),
-                      ),
+                if (signalSummary.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    signalSummary,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontFamily: 'monospace',
+                      color: Colors.white.withValues(alpha: 0.50),
                     ),
                   ),
-                const SizedBox(height: 4),
-                Text(
-                  '128-tap 高精度重采样 · 自动防削波余量 -${computeDspHeadroomDb(config, exclusiveActive: audio.effectiveExclusiveActive).toStringAsFixed(1)} dB${audio.effectiveExclusiveActive ? '（独占旁路）' : (config.enabled ? '' : '（原声直出零滤波）')}',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontFamily: 'monospace',
-                    color: Colors.white.withValues(alpha: 0.50),
-                  ),
-                ),
+                ],
               ],
             ),
           ),
@@ -268,23 +280,26 @@ class SettingsPage extends ConsumerWidget {
               runSpacing: 8,
               children: [
                 for (final (mode, label, key) in [
-                  (AudioExclusiveMode.off, '共享混音', 'audio-exclusive-off'),
                   (
-                    AudioExclusiveMode.autoWhenSolo,
-                    '智能自动独占',
-                    'audio-exclusive-auto',
+                    AudioExclusiveMode.off,
+                    AudioExclusiveMode.off.displayName,
+                    'audio-exclusive-off',
                   ),
                   (
                     AudioExclusiveMode.always,
-                    '始终强制独占',
+                    'WASAPI 独占直通',
                     'audio-exclusive-always',
                   ),
                 ])
                   ChoiceChip(
                     key: ValueKey(key),
                     label: Text(label),
-                    selected: config.exclusiveMode == mode,
-                    onSelected: Platform.isWindows
+                    selected:
+                        mode ==
+                        (windowsAudio
+                            ? config.exclusiveMode
+                            : AudioExclusiveMode.off),
+                    onSelected: windowsAudio
                         ? (_) => effects.setExclusiveMode(mode)
                         : null,
                   ),
@@ -292,8 +307,8 @@ class SettingsPage extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              Platform.isWindows
-                  ? '共享混音可同时发声并使用均衡器。智能自动独占通过系统媒体控制（SMTC）与音频会话监测自动避让其他软件（切回共享后留有 5 秒缓冲窗口）；若部分独立游戏/语音软件仍需同时发声，可切至「共享混音」。始终强制独占会锁定 WASAPI 输出。'
+              windowsAudio
+                  ? '高精共享会自动匹配可读取的 Windows 系统混音采样率，并预留防限幅余量，适合与浏览器、游戏和语音软件同时使用。WASAPI 独占适合专心听歌或使用外接解码耳放。若独占期间 Windows 中断了其他软件的音频，切回共享后可刷新网页或重新点击播放。'
                   : '仅 Windows 支持独占输出',
               style: TextStyle(
                 fontSize: 12,
@@ -301,7 +316,7 @@ class SettingsPage extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 4),
-            if (config.exclusiveMode != AudioExclusiveMode.off)
+            if (audio.effectiveExclusiveActive)
               SwitchListTile(
                 key: const ValueKey('audio-exclusive-softvol'),
                 contentPadding: EdgeInsets.zero,
@@ -335,7 +350,7 @@ class SettingsPage extends ConsumerWidget {
                   ),
                 ),
                 child: Text(
-                  'Hi-Fi WASAPI 独占直通中：全部均衡器与音效处理已自动旁路以保证逐位无损（切回共享混音后可启用均衡器）',
+                  'Hi-Fi WASAPI 独占直通中，全部均衡器与音效处理已自动旁路。切回高精共享后恢复音效设置。',
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.white.withValues(alpha: 0.85),

@@ -9,7 +9,6 @@
 #include <flutter/method_channel.h>
 #include <flutter/encodable_value.h>
 
-#include "audio_session_monitor.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -29,13 +28,9 @@ class FlutterWindow : public Win32Window {
  private:
   void RefreshFlutterView();
   void CreateTrayIcon();
-  void FinishAudioSessionsQuery(HWND hwnd, bool allow_cached);
   NOTIFYICONDATAW tray_icon_ = {};
   bool quit_requested_ = false;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> audio_sessions_channel_;
-  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> audio_sessions_result_;
-  OtherAudioSessionsSnapshot audio_sessions_snapshot_;
-  uint64_t smtc_generation_ = 0;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> mini_channel_;
   bool intercept_minimize_ = false;
   bool mini_always_on_top_ = false;

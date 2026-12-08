@@ -31,7 +31,8 @@ enum AudioSignalVerdict {
   bitPerfect('Bit-Perfect 原生逐位无损'),
   exclusiveResampled('WASAPI 独占（设备采样率适配）'),
   mobileDirect('Android 本地无损输出'),
-  sharedMixer('经过系统共享混音器（非独占无损）'),
+  sharedMixer('系统共享混音模式'),
+  highPrecisionShared('高精共享无损（匹配系统混音）'),
   dspProcessed('10 段均衡器调音处理中'),
   exclusiveSoftwareVolume('WASAPI 独占无损（软件音量调节中）');
 
@@ -49,28 +50,17 @@ class AudioSignalPath {
     this.dspActive = false,
     this.replayGainActive = false,
     this.softwareVolumeActive = false,
-    this.smartExclusiveHint,
+    this.sharedMixSampleRate,
+    this.sharedLimiterHeadroomDb = 0,
     this.verdict = AudioSignalVerdict.idle,
     this.detail = '等待音频输出',
   });
-  final String? smartExclusiveHint;
+  final int? sharedMixSampleRate;
+  final double sharedLimiterHeadroomDb;
   final AudioFormatSnapshot source, output;
   final String driver, deviceName, detail;
   final bool exclusiveActive, dspActive, replayGainActive, softwareVolumeActive;
   final AudioSignalVerdict verdict;
-  AudioSignalPath withSmartExclusiveHint(String? hint) => AudioSignalPath(
-    source: source,
-    output: output,
-    driver: driver,
-    deviceName: deviceName,
-    exclusiveActive: exclusiveActive,
-    dspActive: dspActive,
-    replayGainActive: replayGainActive,
-    softwareVolumeActive: softwareVolumeActive,
-    verdict: verdict,
-    detail: detail,
-    smartExclusiveHint: hint,
-  );
   factory AudioSignalPath.evaluate({
     required AudioFormatSnapshot source,
     required AudioFormatSnapshot output,
@@ -80,6 +70,8 @@ class AudioSignalPath {
     bool dspActive = false,
     bool replayGainActive = false,
     bool softwareVolumeActive = false,
+    int? sharedMixSampleRate,
+    double sharedLimiterHeadroomDb = 0,
   }) {
     // A requested exclusive mode alone is insufficient: WASAPI must be active.
     final backend = driver.toLowerCase();
@@ -96,8 +88,17 @@ class AudioSignalPath {
         !softwareVolumeActive &&
         source.sampleRate != null &&
         output.sampleRate == source.sampleRate;
+    final highPrecisionShared =
+        backend == 'wasapi' &&
+        !exclusive &&
+        !dspActive &&
+        sharedMixSampleRate != null &&
+        sharedMixSampleRate > 0 &&
+        output.sampleRate == sharedMixSampleRate;
     final verdict = mobile && !dspActive && !exclusive
         ? AudioSignalVerdict.mobileDirect
+        : highPrecisionShared
+        ? AudioSignalVerdict.highPrecisionShared
         : !ready
         ? AudioSignalVerdict.idle
         : dspActive || (exclusive && replayGainActive)
@@ -114,6 +115,13 @@ class AudioSignalPath {
       if (replayGainActive) 'ReplayGain',
       if (softwareVolumeActive) '软件音量',
     ];
+    final sharedDetails = verdict == AudioSignalVerdict.highPrecisionShared
+        ? [
+            '128-tap 匹配系统 ${sharedMixSampleRate! / 1000} kHz',
+            if (sharedLimiterHeadroomDb > 0)
+              '-${sharedLimiterHeadroomDb.toStringAsFixed(1)} dB 防限幅',
+          ]
+        : const <String>[];
     return AudioSignalPath(
       source: source,
       output: output,
@@ -124,8 +132,11 @@ class AudioSignalPath {
       replayGainActive: replayGainActive,
       softwareVolumeActive: softwareVolumeActive,
       verdict: verdict,
+      sharedMixSampleRate: sharedMixSampleRate,
+      sharedLimiterHeadroomDb: sharedLimiterHeadroomDb,
       detail:
           '${source.displayText} → $driver / $deviceName / ${output.displayText}${changes.isEmpty ? '' : ' · ${changes.join(' / ')}'}'
+          '${sharedDetails.isEmpty ? '' : ' · ${sharedDetails.join(' · ')}'}'
           '${verdict == AudioSignalVerdict.exclusiveSoftwareVolume ? ' · 应用音量 100% 且无需系统衰减时可逐位直通' : ''}',
     );
   }

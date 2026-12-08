@@ -20,11 +20,16 @@ abstract interface class AudioPlayerService {
   Future<void> setAudioFilter(String filterGraph);
   Future<void> setReplayGain(bool enabled);
   Future<void> setDspHeadroom(double headroomDb);
+  Future<void> setSharedOutputTarget({
+    int? mixSampleRate,
+    double limiterHeadroomDb = 0.0,
+  });
   Future<void> setExclusiveAudio(
     bool enabled, {
     bool allowSoftwareVolume = true,
     double systemCompensationDb = 0.0,
     bool systemMuted = false,
+    int? sharedMixSampleRate,
   });
   Future<void> setExclusiveSystemCompensation({
     double compensationDb = 0.0,

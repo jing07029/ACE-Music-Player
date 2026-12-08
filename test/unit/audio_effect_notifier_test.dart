@@ -1,4 +1,3 @@
-import 'package:ace_music_player/core/utils/smart_exclusive_arbiter.dart';
 import 'package:ace_music_player/core/platform/audio_session_monitor.dart';
 import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 
@@ -20,85 +19,100 @@ class DelayedEffects extends FakeSettingsRepository {
 
 void main() {
   testWidgets(
-    'smart mode promotes, yields, restores DSP, pauses and stops polling',
+    'Windows queries MixFormat, switches exclusive manually and leaves no polling',
     (tester) async {
       final audio = FakeAudioPlayerService();
       final monitor = FakeAudioSessionMonitor()
-        ..endpoint = const EndpointVolumeSnapshot(
-          available: true,
-          levelDb: -18,
-        );
-      final c = ProviderContainer(
+        ..endpoint = const EndpointVolumeSnapshot(mixSampleRate: 48000);
+      final container = ProviderContainer(
         overrides: [
           audioPlayerServiceProvider.overrideWithValue(audio),
           audioSessionMonitorProvider.overrideWithValue(monitor),
+          windowsAudioOutputProvider.overrideWithValue(true),
           settingsRepositoryProvider.overrideWithValue(
             FakeSettingsRepository(),
           ),
         ],
       );
-      final n = c.read(audioEffectProvider.notifier);
+      final notifier = container.read(audioEffectProvider.notifier);
       await tester.pump();
-      await n.applyPreset(AudioEffectPreset.bassBoost);
-      await n.setAudioDevice('wasapi/dac');
-      await n.setExclusiveMode(AudioExclusiveMode.autoWhenSolo);
-      audio.playing.add(true);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(c.read(audioEffectProvider).effectiveExclusiveActive, true);
+      expect(monitor.endpointQueries, ['auto']);
+      expect(audio.sharedOutputTargets.single, (
+        mixRate: 48000,
+        headroomDb: 0.6,
+      ));
+
+      monitor.endpoint = const EndpointVolumeSnapshot(
+        available: true,
+        levelDb: -18,
+        mixSampleRate: 96000,
+      );
+      await notifier.setAudioDevice('wasapi/dac');
+      expect(monitor.endpointQueries, ['auto', 'wasapi/dac']);
+      expect(audio.deviceHistory.last, 'wasapi/dac');
+      expect(audio.sharedOutputTargets.last, (mixRate: 96000, headroomDb: 0.6));
+      await notifier.applyPreset(AudioEffectPreset.bassBoost);
+      expect(audio.appliedFilterGraph, isNotEmpty);
+      await notifier.setExclusiveMode(AudioExclusiveMode.always);
+      expect(
+        container.read(audioEffectProvider).effectiveExclusiveActive,
+        true,
+      );
       expect(audio.appliedFilterGraph, isEmpty);
-      expect(audio.softwareVolumeHistory.last, true);
       expect(audio.exclusiveCompensationHistory.last, (db: 18.0, muted: false));
-      expect(monitor.endpointQueries, ['wasapi/dac']);
-      expect(monitor.deviceId, 'wasapi/dac');
-      final transitions = audio.exclusiveHistory.length;
-      monitor.snapshot = const OtherAudioSessionsSnapshot(
-        endpointVolume: EndpointVolumeSnapshot(available: true, levelDb: -24),
+      await notifier.setExclusiveSoftwareVolume(false);
+      expect(container.read(audioEffectProvider).isVolumeLocked, true);
+
+      final queries = monitor.endpointQueries.length;
+      audio.playing.add(false);
+      await tester.pump(const Duration(seconds: 10));
+      expect(monitor.endpointQueries, hasLength(queries));
+      expect(
+        container.read(audioEffectProvider).effectiveExclusiveActive,
+        true,
       );
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(audio.exclusiveHistory.length, transitions);
-      expect(audio.compensationUpdates.last, (db: 24.0, muted: false));
-      await n.setExclusiveSoftwareVolume(false);
-      expect(audio.softwareVolumeHistory.last, false);
-      expect(c.read(audioEffectProvider).isVolumeLocked, true);
-      final updates = audio.compensationUpdates.length;
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(audio.compensationUpdates.length, updates);
-      monitor.snapshot = const OtherAudioSessionsSnapshot(
-        smtcPlayingApps: ['chrome.exe'],
+
+      monitor.endpoint = const EndpointVolumeSnapshot(mixSampleRate: 7000);
+      await notifier.setExclusiveMode(AudioExclusiveMode.off);
+      expect(
+        container.read(audioEffectProvider).effectiveExclusiveActive,
+        false,
       );
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
+      expect(audio.sharedOutputTargets.last, (mixRate: null, headroomDb: 0.6));
       expect(audio.appliedFilterGraph, isNotEmpty);
       expect(audio.headroomHistory.last, greaterThan(0));
-      expect(
-        c.read(audioEffectProvider).smartExclusiveHint,
-        contains('chrome.exe'),
-      );
-      monitor.snapshot = const OtherAudioSessionsSnapshot();
-      for (var i = 0; i < 8; i++) {
-        await tester.pump(const Duration(milliseconds: 900));
-        expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
-      }
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(c.read(audioEffectProvider).effectiveExclusiveActive, true);
-      audio.playing.add(false);
-      await tester.pump();
-      expect(c.read(audioEffectProvider).effectiveExclusiveActive, false);
-      expect(audio.exclusiveHistory.last, false);
-      await n.setExclusiveMode(AudioExclusiveMode.off);
-      final queries = monitor.queries;
-      await tester.pump(const Duration(seconds: 3));
-      expect(monitor.queries, queries);
-      await n.setExclusiveMode(AudioExclusiveMode.autoWhenSolo);
-      c.dispose();
-      await tester.pump(const Duration(seconds: 3));
-      expect(monitor.queries, queries);
+      container.dispose();
       await audio.dispose();
+    },
+  );
+  test(
+    'non-Windows playback preserves DSP and skips Windows endpoint calls',
+    () async {
+      final audio = FakeAudioPlayerService();
+      final monitor = FakeAudioSessionMonitor();
+      final container = ProviderContainer(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          audioSessionMonitorProvider.overrideWithValue(monitor),
+          windowsAudioOutputProvider.overrideWithValue(false),
+          settingsRepositoryProvider.overrideWithValue(
+            FakeSettingsRepository(),
+          ),
+        ],
+      );
+      addTearDown(audio.dispose);
+      addTearDown(container.dispose);
+      final notifier = container.read(audioEffectProvider.notifier);
+      await notifier.applyPreset(AudioEffectPreset.bassBoost);
+      await notifier.setExclusiveMode(AudioExclusiveMode.always);
+      expect(
+        container.read(audioEffectProvider).effectiveExclusiveActive,
+        false,
+      );
+      expect(monitor.endpointQueries, isEmpty);
+      expect(audio.sharedOutputTargets, isEmpty);
+      expect(audio.exclusiveHistory, isEmpty);
+      expect(audio.appliedFilterGraph, isNotEmpty);
     },
   );
   test(
@@ -146,6 +160,10 @@ void main() {
         overrides: [
           settingsRepositoryProvider.overrideWithValue(settings),
           audioPlayerServiceProvider.overrideWithValue(audio),
+          windowsAudioOutputProvider.overrideWithValue(true),
+          audioSessionMonitorProvider.overrideWithValue(
+            FakeAudioSessionMonitor(),
+          ),
         ],
       );
       addTearDown(container.dispose);

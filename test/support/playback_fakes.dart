@@ -1,5 +1,4 @@
 import 'package:ace_music_player/core/platform/audio_session_monitor.dart';
-import 'package:ace_music_player/core/utils/smart_exclusive_arbiter.dart';
 import 'package:ace_music_player/domain/models/audio_signal_path.dart';
 import 'package:ace_music_player/domain/models/pure_stage_config.dart';
 import 'package:ace_music_player/domain/models/audio_effect_config.dart';
@@ -122,6 +121,18 @@ class FakeAudioPlayerService implements AudioPlayerService {
   @override
   Stream<List<AudioOutputDevice>> get audioDevicesStream => devices.stream;
   final deviceHistory = <String>[];
+  final sharedOutputTargets = <({int? mixRate, double headroomDb})>[];
+  @override
+  Future<void> setSharedOutputTarget({
+    int? mixSampleRate,
+    double limiterHeadroomDb = 0.0,
+  }) async {
+    sharedOutputTargets.add((
+      mixRate: mixSampleRate,
+      headroomDb: limiterHeadroomDb,
+    ));
+  }
+
   final softwareVolumeHistory = <bool>[];
   final exclusiveCompensationHistory = <({double db, bool muted})>[];
   @override
@@ -142,6 +153,7 @@ class FakeAudioPlayerService implements AudioPlayerService {
     bool allowSoftwareVolume = true,
     double systemCompensationDb = 0.0,
     bool systemMuted = false,
+    int? sharedMixSampleRate,
   }) async {
     softwareVolumeHistory.add(allowSoftwareVolume);
     exclusiveHistory.add(value);
@@ -392,7 +404,6 @@ class FakeDesktopWindowController implements DesktopWindowController {
 }
 
 class FakeAudioSessionMonitor implements AudioSessionMonitor {
-  OtherAudioSessionsSnapshot snapshot = const OtherAudioSessionsSnapshot();
   EndpointVolumeSnapshot endpoint = const EndpointVolumeSnapshot();
   final endpointQueries = <String?>[];
   @override
@@ -401,16 +412,5 @@ class FakeAudioSessionMonitor implements AudioSessionMonitor {
   }) async {
     endpointQueries.add(audioDeviceId);
     return endpoint;
-  }
-
-  int queries = 0;
-  String? deviceId;
-  @override
-  Future<OtherAudioSessionsSnapshot> queryOtherActiveSessions({
-    String? audioDeviceId,
-  }) async {
-    queries++;
-    deviceId = audioDeviceId;
-    return snapshot;
   }
 }

@@ -34,10 +34,14 @@ void main() {
       const sessionChannel = MethodChannel('ace_music_player/audio_sessions');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         sessionChannel,
-        (_) async => {
-          'audiblePids': <int>[],
-          'activeUnmutedPids': <int>[],
-          'activeAppNames': <String>[],
+        (call) async {
+          expect(call.method, 'queryEndpointVolume');
+          return {
+            'mixSampleRate': 48000,
+            'mixChannels': 2,
+            'mixBitsPerSample': 32,
+            'mixIsFloat': true,
+          };
         },
       );
       addTearDown(
@@ -49,9 +53,17 @@ void main() {
       final (container, audio, _) = await mountStage(tester, shell: true);
       await tester.tap(find.text('音效与设置'));
       await tester.pumpAndSettle();
-      if (Platform.isWindows) {
-        expect(find.textContaining('系统媒体控制（SMTC）'), findsOneWidget);
-      }
+      expect(find.byKey(const ValueKey('audio-exclusive-off')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('audio-exclusive-always')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('audio-exclusive-auto')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('audio-exclusive-softvol')),
+        findsNothing,
+      );
+      expect(audio.sharedOutputTargets.last, (mixRate: 48000, headroomDb: 0.6));
       for (var i = 0; i < 10; i++) {
         expect(find.byKey(ValueKey('eq-$i')), findsOneWidget);
         expect(
@@ -124,38 +136,6 @@ void main() {
         isNull,
       );
       await tester.ensureVisible(
-        find.byKey(const ValueKey('audio-exclusive-auto')),
-      );
-      await tester.tap(find.byKey(const ValueKey('audio-exclusive-auto')));
-      await tester.pump();
-      expect(
-        container.read(audioEffectProvider).config.exclusiveMode,
-        AudioExclusiveMode.autoWhenSolo,
-      );
-      expect(
-        tester
-            .widget<SwitchListTile>(
-              find.byKey(const ValueKey('audio-exclusive-softvol')),
-            )
-            .value,
-        true,
-      );
-      await tester.pump(const Duration(milliseconds: 900));
-      await tester.pump(const Duration(milliseconds: 900));
-      await tester.pump(const Duration(milliseconds: 900));
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('hifi-signal-path')),
-      );
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('smart-exclusive-hint')),
-        findsOneWidget,
-      );
-      expect(
-        container.read(audioEffectProvider).smartExclusiveHint,
-        contains('已激活'),
-      );
-      await tester.ensureVisible(
         find.byKey(const ValueKey('audio-exclusive-off')),
       );
       await tester.tap(find.byKey(const ValueKey('audio-exclusive-off')));
@@ -164,8 +144,14 @@ void main() {
         container.read(audioEffectProvider).config.exclusiveMode,
         AudioExclusiveMode.off,
       );
+      expect(
+        find.byKey(const ValueKey('audio-exclusive-softvol')),
+        findsNothing,
+      );
+      expect(find.textContaining('全部均衡器与音效处理已自动旁路'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
+    skip: !Platform.isWindows,
   );
   for (final size in [
     const Size(1180, 740),
@@ -185,6 +171,9 @@ void main() {
         ProviderScope(
           overrides: [
             audioPlayerServiceProvider.overrideWithValue(audio),
+            audioSessionMonitorProvider.overrideWithValue(
+              FakeAudioSessionMonitor(),
+            ),
             settingsRepositoryProvider.overrideWithValue(settings),
             desktopWindowControllerProvider.overrideWithValue(controller),
             wallpaperServiceProvider.overrideWithValue(FakeWallpaperService()),

@@ -90,8 +90,9 @@ flowchart TD
 
 ### 4.4 播放引擎、声音润色（DSP）与歌单队列
 - `AudioPlayerService` 封装 `media_kit` 的 `Player`，对外暴露只读流（`positionStream`、`durationStream`、`playingStream`、`completedStream`、`volumeStream`、`errorStream`）。
-- **Hi-Fi WASAPI 独占直通、智能自动独占与实时信号路径（参考 `folia-major`）**：通过 `AudioSignalPath` / `AudioOutputDevice` 实时观测 `audio-params`、`audio-out-params`、`current-ao` 与 `audio-device-list`，支持三态模式（`共享混音` / `智能自动独占` / `始终强制独占`）：在「智能自动独占」下，Windows Runner 通过 **Windows SMTC（独立 MTA 线程查询 `GlobalSystemMediaTransportControlsSessionManager`）+ Core Audio（`IAudioSessionManager2` + `IAudioMeterInformation`）** 双引擎周期监测其他软件的播放与音频会话，仅当本软件为当前唯一发声软件时自动切换至 WASAPI 独占直通并旁路全部滤镜与 ReplayGain；一旦检测到其他软件发声/请求音频或本软件暂停，立即退回共享模式并保留约 5.4 秒缓冲窗口确保其他软件正常发声；实时诚实裁决 `Bit-Perfect 原生逐位无损` / `WASAPI 独占（设备采样率适配）` / `经过系统共享混音器（非独占无损）` / `10 段均衡器调音处理中`。
-- **10 段 ISO 倍频程参量均衡器（`AudioEffectConfig`）**：参考 `folia-major` 采用 `31Hz ~ 16kHz` 标准 10 段 1-Octave（`t=o:w=1.0`）64 位双精度浮点 `format=format=doublep,lavfi=[equalizer=...]` 与 8 套专业预设，配合 `computeDspHeadroomDb` 温和动态余量保护与 `replaygain-clip=no`，同时保持 `cache=no`、`audio-buffer=0.5`、`audio-pitch-correction=no`、`gapless-audio=yes`、`audio-stream-silence=yes`、`audio-swresample-o=filter_size=128,...` 与 `vid=no` / `audio-display=no`。
+- **Windows 高精共享与手动 WASAPI 独占**：通过原生 Core Audio 读取所选输出端点的 `IAudioClient::GetMixFormat()`，共享模式默认使用 libmpv 的 128-tap 双精度 Kaiser 重采样匹配有效的系统混音采样率。应用以 0.6 dB 的共享防限幅余量和 DSP 余量中的较大值计算输出音量。`AudioSignalPath` 根据实际 WASAPI 输出采样率报告系统混音匹配状态。
+- **手动 WASAPI 独占直通**：跟随源采样率并旁路共享防限幅、均衡器与 ReplayGain。切换输出模式或独占设备前先停止当前媒体，释放音频客户端。由独占切回共享时等待 180 ms，再按原播放位置和播放状态重新打开媒体。Windows 调整输出设备或音效配置时按需查询端点，无需监测其他软件。
+- **10 段 ISO 倍频程参量均衡器（`AudioEffectConfig`）**：参考 `folia-major` 采用 `31Hz ~ 16kHz` 标准 10 段 1-Octave（`t=o:w=1.0`）64 位双精度浮点 `format=format=doublep,lavfi=[equalizer=...]` 与 8 套专业预设，配合 `computeDspHeadroomDb` 温和动态余量保护与 `replaygain-clip=no`，同时保持 `cache=no`、`audio-buffer=0.5`、`audio-pitch-correction=no`、`gapless-audio=yes`、`audio-stream-silence=no`、`audio-swresample-o=filter_size=128,...` 与 `vid=no` / `audio-display=no`。
 - **本地歌单与播放队列**：通过 `Playlist` / `PlaylistRepository` 原子持久化本地自定义歌单，支持手动拖拽/上下移重排、6 维度字段升降序排序与一键固化顺序；播放队列支持**顺序播放、列表循环、单曲循环、随机播放（Fisher-Yates 洗牌，支持上一首回溯）**及整歌单顺序/随机直播。
 - 记住上次播放曲目、音量、播放模式、曲库目录、歌单列表、音效配置、窗口模式与壁纸配置。
 

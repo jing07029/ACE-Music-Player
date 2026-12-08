@@ -2,17 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-import '../utils/smart_exclusive_arbiter.dart';
 import 'endpoint_volume_snapshot.dart';
 
 export 'endpoint_volume_snapshot.dart';
 
 abstract interface class AudioSessionMonitor {
   Future<EndpointVolumeSnapshot> queryEndpointVolume({String? audioDeviceId});
-
-  Future<OtherAudioSessionsSnapshot> queryOtherActiveSessions({
-    String? audioDeviceId,
-  });
 }
 
 class NativeAudioSessionMonitor implements AudioSessionMonitor {
@@ -26,6 +21,14 @@ class NativeAudioSessionMonitor implements AudioSessionMonitor {
       muted: data['muted'] == true,
       scalar: (data['scalar'] as num?)?.toDouble() ?? 1.0,
       levelDb: (data['levelDb'] as num?)?.toDouble() ?? 0.0,
+      mixSampleRate: data['mixSampleRate'] is int
+          ? data['mixSampleRate'] as int
+          : 0,
+      mixChannels: data['mixChannels'] is int ? data['mixChannels'] as int : 0,
+      mixBitsPerSample: data['mixBitsPerSample'] is int
+          ? data['mixBitsPerSample'] as int
+          : 0,
+      mixIsFloat: data['mixIsFloat'] == true,
     );
   }
 
@@ -45,36 +48,6 @@ class NativeAudioSessionMonitor implements AudioSessionMonitor {
       return const EndpointVolumeSnapshot();
     } on PlatformException {
       return const EndpointVolumeSnapshot();
-    }
-  }
-
-  @override
-  Future<OtherAudioSessionsSnapshot> queryOtherActiveSessions({
-    String? audioDeviceId,
-  }) async {
-    if (!Platform.isWindows) return const OtherAudioSessionsSnapshot();
-    try {
-      final data = await _channel.invokeMapMethod<String, dynamic>(
-        'queryOtherActiveSessions',
-        audioDeviceId,
-      );
-      return OtherAudioSessionsSnapshot(
-        endpointVolume: _decodeEndpoint(data?['endpointVolume']),
-        audiblePids: (data?['audiblePids'] as List? ?? []).cast<int>().toSet(),
-        activeUnmutedPids: (data?['activeUnmutedPids'] as List? ?? [])
-            .cast<int>()
-            .toSet(),
-        activeAppNames: (data?['activeAppNames'] as List? ?? []).cast<String>(),
-        allSessionPids: (data?['allSessionPids'] as List? ?? [])
-            .cast<int>()
-            .toSet(),
-        smtcPlayingApps: (data?['smtcPlayingApps'] as List? ?? [])
-            .cast<String>(),
-      );
-    } on MissingPluginException {
-      return const OtherAudioSessionsSnapshot();
-    } on PlatformException {
-      return const OtherAudioSessionsSnapshot();
     }
   }
 }
