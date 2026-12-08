@@ -25,7 +25,8 @@
 | 阶段 4 | `T016` | 消除共享↔独占音量暴冲、恢复独占可调音量与全场景丝滑音量控制 | 架构师 + Codex | 已完成 | 独占默认允许安全软件音量（100%仍逐位直通）、无硬件音量端点系统 dB 补偿、先降后升零爆音切换、拖拽零卡顿与滚轮/全屏/悬浮窗音量升级 |
 | 阶段 5 | `T017` | Android 端首版核心适配（原生存储/SAF、后台媒体服务与移动端触控体验） | 架构师 + Codex | 已完成 | Android Manifest/Gradle、原生 SAF 选目录与权限管理、前台媒体通知栏/锁屏/音频焦点/拔耳机暂停服务、全面屏壁纸与触控切歌手势 |
 | 阶段 5 | `T018` | 本机 Android 工具链部署与 Release APK 编译校验 | 架构师 | 已完成 | `D:\Tools\jdk-21` + `D:\Tools\android-sdk` 环境就绪、修复 Windows 跨盘符 Kotlin 增量缓存问题、产出精简 `arm64-v8a`（26.51 MB）与通用版（76.57 MB）零联网权限 APK |
-| 阶段 5 | `T019+` | Android 真机联调优化与 macOS 端适配 | 架构师 + Codex | 规划中 | Android 实机体验反馈微调（如自定义应用图标、平板布局等），随后推进 macOS 适配与打包 |
+| 阶段 4+ | `T019` | Windows 音频引擎终极重构（Rhine 高精共享 MixFormat + Folia 干净手动独占与彻底释放） | 架构师 + Codex | 进行中 | 下线易误伤他软的智能自动独占、新增 `IAudioClient::GetMixFormat` 高精 128-tap 匹配共享与 `-0.6 dB` 避开 `CAudioLimiter`、关闭 `audio-stream-silence` 并彻底 `stop`+等待释放独占句柄无缝续播 |
+| 阶段 5 | `T020+` | Android 真机联调优化与 macOS 端适配 | 架构师 + Codex | 规划中 | Android 实机体验反馈微调（如自定义应用图标、平板布局等），随后推进 macOS 适配与打包 |
 
 ## 里程碑验收标准
 - **M1（可听歌）**：完成 `T001 ~ T003`，可在 Windows 上选择 `D:\KuGou\Processed`，列出全部 378 首 FLAC/MP3 并稳定播放。
