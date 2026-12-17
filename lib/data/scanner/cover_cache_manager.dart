@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../storage/atomic_file_writer.dart';
+
 class CoverCacheManager {
   const CoverCacheManager(this.cacheDirectory);
   final String cacheDirectory;
@@ -29,7 +31,11 @@ class CoverCacheManager {
     final directory = Directory(p.join(cacheDirectory, 'covers'));
     await directory.create(recursive: true);
     final file = File(p.join(directory.path, '${sha256.convert(bytes)}.$ext'));
-    if (!await file.exists()) await file.writeAsBytes(bytes, flush: true);
+    if (await file.exists() && await file.length() > 0) return file.path;
+    await writeFileAtomically(
+      file,
+      (temporary) => temporary.writeAsBytes(bytes, flush: true),
+    );
     return file.path;
   }
 }

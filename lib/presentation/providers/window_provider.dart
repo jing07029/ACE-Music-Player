@@ -62,10 +62,7 @@ class WindowNotifier extends Notifier<WindowState> {
         }
         await _controller.applyPreferences(prefs);
         await _controller.setInterceptClose(false);
-        await _controller.setInterceptMinimize(
-          prefs.minimizeToDesktopWidgetOnMinimize,
-        );
-        await _controller.setMiniAlwaysOnTop(prefs.miniWidgetAlwaysOnTop);
+        await _applyMiniPreferences(prefs);
         final maximized = await _controller.isMaximized();
         if (ref.mounted && revision == _revision) {
           state = WindowState(preferences: prefs, isMaximized: maximized);
@@ -113,12 +110,17 @@ class WindowNotifier extends Notifier<WindowState> {
     return _run(() async {
       if (!state.isDesktopMiniMode) await _controller.applyPreferences(prefs);
       await _controller.setInterceptClose(false);
-      await _controller.setInterceptMinimize(
-        prefs.minimizeToDesktopWidgetOnMinimize,
-      );
-      await _controller.setMiniAlwaysOnTop(prefs.miniWidgetAlwaysOnTop);
+      await _applyMiniPreferences(prefs);
       await settings.saveWindowPreferences(prefs);
     });
+  }
+
+  Future<void> _applyMiniPreferences(WindowPreferences prefs) async {
+    if (!_controller.supportsDesktopMini) return;
+    await _controller.setInterceptMinimize(
+      prefs.minimizeToDesktopWidgetOnMinimize,
+    );
+    await _controller.setMiniAlwaysOnTop(prefs.miniWidgetAlwaysOnTop);
   }
 
   Future<void> setBorderless(bool v) =>
@@ -137,7 +139,8 @@ class WindowNotifier extends Notifier<WindowState> {
   Future<void> setMiniAlwaysOnTop(bool enabled) =>
       _update(state.preferences.copyWith(miniWidgetAlwaysOnTop: enabled));
   Future<void> minimize() =>
-      state.preferences.minimizeToDesktopWidgetOnMinimize &&
+      _controller.supportsDesktopMini &&
+          state.preferences.minimizeToDesktopWidgetOnMinimize &&
           !state.isDesktopMiniMode
       ? enterDesktopMiniMode()
       : _run(_controller.minimize);
@@ -152,7 +155,7 @@ class WindowNotifier extends Notifier<WindowState> {
     }
   });
   Future<void> enterDesktopMiniMode() => _run(() async {
-    if (state.isDesktopMiniMode) return;
+    if (!_controller.supportsDesktopMini || state.isDesktopMiniMode) return;
     if (state.preferences.fullScreen) {
       await _controller.setFullScreen(false);
       final prefs = state.preferences.copyWith(fullScreen: false);
@@ -219,9 +222,8 @@ class WindowNotifier extends Notifier<WindowState> {
 
   Future<void> forceClose() => _run(() async {
     try {
-      await ref
-          .read(audioPlayerServiceProvider)
-          .stop()
+      final playback = ref.read(playbackProvider.notifier);
+      await Future.wait([playback.flushPendingSaves(), playback.stop()])
           .timeout(const Duration(milliseconds: 300));
     } catch (_) {
       // Native process termination remains the fallback if audio is unresponsive.

@@ -21,7 +21,8 @@ class SettingsPage extends ConsumerWidget {
     final config = audio.config;
     final windowsAudio = ref.watch(windowsAudioOutputProvider);
     final effects = ref.read(audioEffectProvider.notifier);
-    final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
+    final controller = ref.watch(desktopWindowControllerProvider);
+    final desktop = controller.isDesktop;
     final window = desktop ? ref.watch(windowProvider) : null;
     final windows = desktop ? ref.read(windowProvider.notifier) : null;
     final picker = ref.watch(localFilePickerProvider);
@@ -440,38 +441,40 @@ class SettingsPage extends ConsumerWidget {
         ]),
         if (window != null && windows != null)
           section('WINDOW // 窗口控制', '窗口与显示设置', [
-            SwitchListTile(
-              key: const ValueKey('desktop-mini-on-minimize'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('最小化主窗口时切换桌面悬浮窗'),
-              subtitle: const Text('开启后点击最小化转为桌面悬浮小窗；点击关闭（×）始终彻底退出软件'),
-              value: window.preferences.minimizeToDesktopWidgetOnMinimize,
-              onChanged: windows.setMinimizeToDesktopWidgetOnMinimize,
-            ),
-            SwitchListTile(
-              key: const ValueKey('desktop-mini-always-on-top'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('桌面悬浮窗置顶显示（否则仅贴桌面底层）'),
-              subtitle: Text(
-                '关闭时仅贴于桌面底层（切回桌面可见、绝不遮挡其他软件）；开启后置顶显示在所有窗口上方',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.52),
+            if (controller.supportsDesktopMini) ...[
+              SwitchListTile(
+                key: const ValueKey('desktop-mini-on-minimize'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('最小化主窗口时切换桌面悬浮窗'),
+                subtitle: const Text('开启后点击最小化转为桌面悬浮小窗；点击关闭（×）始终彻底退出软件'),
+                value: window.preferences.minimizeToDesktopWidgetOnMinimize,
+                onChanged: windows.setMinimizeToDesktopWidgetOnMinimize,
+              ),
+              SwitchListTile(
+                key: const ValueKey('desktop-mini-always-on-top'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('桌面悬浮窗置顶显示（否则仅贴桌面底层）'),
+                subtitle: Text(
+                  '关闭时仅贴于桌面底层（切回桌面可见、绝不遮挡其他软件）；开启后置顶显示在所有窗口上方',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.52),
+                  ),
+                ),
+                value: window.preferences.miniWidgetAlwaysOnTop,
+                onChanged: windows.setMiniAlwaysOnTop,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton(
+                    onPressed: windows.enterDesktopMiniMode,
+                    child: const Text('立即切换桌面悬浮窗'),
+                  ),
                 ),
               ),
-              value: window.preferences.miniWidgetAlwaysOnTop,
-              onChanged: windows.setMiniAlwaysOnTop,
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton(
-                  onPressed: windows.enterDesktopMiniMode,
-                  child: const Text('立即切换桌面悬浮窗'),
-                ),
-              ),
-            ),
+            ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('无边框模式'),

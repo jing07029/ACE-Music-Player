@@ -146,28 +146,37 @@ void main() {
     expect(index.tracks, isEmpty);
     expect(index.rootDirectories, isEmpty);
   });
-  test('JSON atomic replace, missing/corrupt/wrong schema recovery and failed encoding preserve index', () async {
-    final store = LocalJsonStore(p.join(cache.path, 'library_index.json'));
-    expect(await store.read(), isNull);
-    await store.write({'中文': '音乐'});
-    await store.write({'version': 2});
-    expect(await store.read(), {'version': 2});
-    expect(await File('${store.filePath}.tmp').exists(), isFalse);
-    await expectLater(
-      store.write({'invalid': Object()}),
-      throwsA(isA<JsonUnsupportedObjectError>()),
-    );
-    expect(await store.read(), {'version': 2});
-    await File(store.filePath).writeAsString('{broken');
-    expect(await store.read(), isNull);
-    await File(store.filePath).writeAsString('[]');
-    expect(await store.read(), isNull);
-    await File(store.filePath).writeAsString('{"tracks":42}');
-    expect(
-      (await LibraryRepositoryImpl(directory: cache).loadIndex()).tracks,
-      isEmpty,
-    );
-  });
+  test(
+    'failed writes preserve JSON and corrupt or invalid indexes raise errors',
+    () async {
+      final store = LocalJsonStore(p.join(cache.path, 'library_index.json'));
+      expect(await store.read(), isNull);
+      await store.write({'中文': '音乐'});
+      await store.write({'version': 2});
+      expect(await store.read(), {'version': 2});
+      await expectLater(
+        store.write({'invalid': Object()}),
+        throwsA(isA<JsonUnsupportedObjectError>()),
+      );
+      expect(await store.read(), {'version': 2});
+      expect(
+        await cache
+            .list()
+            .where((entry) => entry.path.endsWith('.tmp'))
+            .toList(),
+        isEmpty,
+      );
+      await File(store.filePath).writeAsString('{broken');
+      await expectLater(store.read(), throwsA(isA<LocalJsonReadException>()));
+      await File(store.filePath).writeAsString('[]');
+      await expectLater(store.read(), throwsA(isA<LocalJsonReadException>()));
+      await File(store.filePath).writeAsString('{"tracks":42}');
+      await expectLater(
+        LibraryRepositoryImpl(directory: cache).loadIndex(),
+        throwsA(isA<LocalJsonReadException>()),
+      );
+    },
+  );
   test('cover hashes deduplicate by bytes, recognize image types and survive reuse', () async {
     final manager = CoverCacheManager(cache.path);
     final png = [137, 80, 78, 71, 13, 10, 26, 10];

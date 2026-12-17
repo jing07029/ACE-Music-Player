@@ -101,6 +101,31 @@ void main() {
       expect(settings.preferences.mode, mode);
     }
   });
+  test(
+    'completion and seek queued for the old track cannot affect the next track',
+    () async {
+      final notifier = container.read(playbackProvider.notifier);
+      final third = sampleTrack(id: 'three', title: '第三首');
+      library.index = LibraryIndex(tracks: [...tracks, third]);
+      await flush();
+      await notifier.playQueue([...tracks, third]);
+
+      final changeTrack = notifier.next();
+      audio.completed.add(true);
+      final staleSeek = notifier.seek(
+        const Duration(seconds: 2),
+        expectedTrackId: tracks.first.id,
+      );
+      await Future.wait([changeTrack, staleSeek]);
+
+      expect(container.read(playbackProvider).currentTrack?.id, 'two');
+      expect(audio.sought, isNull);
+      audio.completed.add(true);
+      await flush();
+      expect(container.read(playbackProvider).currentTrack?.id, 'three');
+    },
+  );
+
   testWidgets('volume updates immediately, coalesces and saves once', (
     tester,
   ) async {

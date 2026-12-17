@@ -29,7 +29,7 @@ class PlaybackBar extends ConsumerStatefulWidget {
 
 class _PlaybackBarState extends ConsumerState<PlaybackBar> {
   double? _dragPosition;
-  String? _dragTrackId;
+  String? _scrubTrackId;
 
   AceIconType _modeIcon(PlaybackMode mode) => switch (mode) {
     PlaybackMode.sequence => AceIconType.modeSequence,
@@ -59,12 +59,15 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     );
     final dspEnabled = ref.watch(
       audioEffectProvider.select(
-        (s) => s.config.enabled && !s.config.exclusiveAudioMode,
+        (s) => s.config.enabled && !s.effectiveExclusiveActive,
       ),
     );
     final track = state.currentTrack;
     final accent = Theme.of(context).colorScheme.primary;
-    if (_dragTrackId != track?.id) _dragPosition = null;
+    ref.listen(playbackProvider.select((s) => s.currentTrack?.id), (_, _) {
+      _scrubTrackId = null;
+      _dragPosition = null;
+    });
     final maximum = state.duration.inMilliseconds.clamp(0, 1 << 53).toDouble();
     double displayPosition(Duration position) =>
         (_dragPosition ?? position.inMilliseconds.toDouble()).clamp(
@@ -293,7 +296,7 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
     final modeAndStage = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (ref.watch(desktopWindowControllerProvider).isDesktop)
+        if (ref.watch(desktopWindowControllerProvider).supportsDesktopMini)
           AceIconButton(
             icon: AceIconType.restore,
             tooltip: '切换桌面悬浮窗',
@@ -377,6 +380,7 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                       );
                       return PrecisionBar(
                         key: const ValueKey('playback-progress'),
+                        gestureScope: track?.id,
                         value: displayPosition(position),
                         max: maximum > 0 ? maximum : 1,
                         height: mobileDock ? 6 : 10,
@@ -385,18 +389,30 @@ class _PlaybackBarState extends ConsumerState<PlaybackBar> {
                         onChangeStart: track == null || maximum <= 0
                             ? null
                             : (v) => setState(() {
-                                _dragTrackId = track.id;
+                                _scrubTrackId = track.id;
                                 _dragPosition = v;
                               }),
                         onChanged: track == null || maximum <= 0
                             ? null
-                            : (v) => setState(() {
-                                _dragTrackId = track.id;
-                                _dragPosition = v;
-                              }),
+                            : (v) {
+                                if (_scrubTrackId == track.id) {
+                                  setState(() => _dragPosition = v);
+                                }
+                              },
                         onChangeEnd: (v) {
-                          notifier.seek(Duration(milliseconds: v.round()));
-                          setState(() => _dragPosition = null);
+                          final id = _scrubTrackId;
+                          if (id != null &&
+                              id ==
+                                  ref.read(playbackProvider).currentTrack?.id) {
+                            notifier.seek(
+                              Duration(milliseconds: v.round()),
+                              expectedTrackId: id,
+                            );
+                          }
+                          setState(() {
+                            _scrubTrackId = null;
+                            _dragPosition = null;
+                          });
                         },
                       );
                     },

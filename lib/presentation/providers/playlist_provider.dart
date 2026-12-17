@@ -14,6 +14,7 @@ final playlistProvider = NotifierProvider<PlaylistNotifier, PlaylistState>(
   PlaylistNotifier.new,
 );
 const _unset = Object();
+const _loadAdvice = '已保留原歌单文件，请先重试加载';
 
 class PlaylistState {
   PlaylistState({
@@ -22,19 +23,21 @@ class PlaylistState {
     this.listSortField = PlaylistListSortField.updatedAt,
     this.listSortAscending = false,
     this.isLoading = true,
+    this.loadFailed = false,
     this.errorMessage,
   }) : playlists = List.unmodifiable(playlists);
   final List<Playlist> playlists;
   final String? selectedPlaylistId, errorMessage;
   final PlaylistListSortField listSortField;
-  final bool listSortAscending, isLoading;
+  final bool listSortAscending, isLoading, loadFailed;
   PlaylistState copyWith({
     List<Playlist>? playlists,
     Object? selectedPlaylistId = _unset,
     PlaylistListSortField? listSortField,
     bool? listSortAscending,
     bool? isLoading,
-    String? errorMessage,
+    bool? loadFailed,
+    Object? errorMessage = _unset,
   }) => PlaylistState(
     playlists: playlists ?? this.playlists,
     selectedPlaylistId: identical(selectedPlaylistId, _unset)
@@ -43,7 +46,10 @@ class PlaylistState {
     listSortField: listSortField ?? this.listSortField,
     listSortAscending: listSortAscending ?? this.listSortAscending,
     isLoading: isLoading ?? this.isLoading,
-    errorMessage: errorMessage,
+    loadFailed: loadFailed ?? this.loadFailed,
+    errorMessage: identical(errorMessage, _unset)
+        ? this.errorMessage
+        : errorMessage as String?,
   );
 }
 
@@ -54,36 +60,54 @@ class PlaylistNotifier extends Notifier<PlaylistState> {
   @override
   PlaylistState build() {
     final repository = ref.read(playlistRepositoryProvider);
-    _loaded = Future.microtask(() async {
-      try {
-        final playlists = await repository.loadPlaylists();
-        if (ref.mounted) {
-          state = state.copyWith(playlists: playlists, isLoading: false);
-        }
-      } catch (error) {
-        if (ref.mounted) {
-          state = state.copyWith(
-            isLoading: false,
-            errorMessage: '歌单操作失败：$error',
-          );
-        }
-      }
-    });
+    _loaded = Future.microtask(() => _load(repository));
     return PlaylistState();
+  }
+
+  Future<void> _load(PlaylistRepository repository) async {
+    try {
+      final playlists = await repository.loadPlaylists();
+      if (ref.mounted) {
+        state = state.copyWith(
+          playlists: playlists,
+          isLoading: false,
+          loadFailed: false,
+          errorMessage: null,
+        );
+      }
+    } catch (error) {
+      if (ref.mounted) {
+        state = state.copyWith(
+          isLoading: false,
+          loadFailed: true,
+          errorMessage: '加载歌单失败（$error）。$_loadAdvice。',
+        );
+      }
+    }
+  }
+
+  Future<void> retryLoad() {
+    if (!state.loadFailed || state.isLoading) return _loaded;
+    state = state.copyWith(isLoading: true);
+    return _loaded = _load(ref.read(playlistRepositoryProvider));
   }
 
   Future<T> _run<T>(T Function() action) {
     final result = _pending.then((_) async {
       await _loaded;
       if (!ref.mounted) throw StateError('歌单已关闭');
+      if (state.loadFailed) throw StateError(_loadAdvice);
       final value = action();
+      state = state.copyWith(errorMessage: null);
       await ref.read(playlistRepositoryProvider).savePlaylists(state.playlists);
       return value;
     });
     _pending = result.then<void>(
       (_) {},
       onError: (Object error, StackTrace stack) {
-        if (ref.mounted) state = state.copyWith(errorMessage: '歌单操作失败：$error');
+        if (ref.mounted && !state.loadFailed) {
+          state = state.copyWith(errorMessage: '歌单操作失败：$error');
+        }
       },
     );
     return result;

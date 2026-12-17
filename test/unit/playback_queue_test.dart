@@ -84,6 +84,10 @@ void main() {
       final restarted = end.next(isAutoComplete: true, random: Random(3))!;
       expect(restarted.currentIndex, isNot(end.currentIndex));
       expect(restarted.shuffleOrder.toSet(), {0, 1, 2, 3, 4, 5});
+      final previous = restarted.previous()!;
+      expect(previous.currentTrack?.id, end.currentTrack?.id);
+      expect(previous.shuffleOrder[previous.shuffleCursor], end.currentIndex);
+      expect(previous.previous()!.currentTrack?.id, end.shuffleHistory.last);
       expect(
         PlaybackQueue()
             .setQueue([tracks.first], mode: PlaybackMode.shuffle)
@@ -116,6 +120,8 @@ void main() {
         if (t.id != '3') t.copyWith(title: '新标题'),
     ];
     final retained = queue.reconcileWithLibrary(updated);
+    expect(queue.shuffleHistory, ['3']);
+    expect(retained.shuffleHistory, isEmpty);
     expect(retained.currentTrack!.id, current.id);
     expect(retained.currentTrack!.title, '新标题');
     expect(

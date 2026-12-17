@@ -82,6 +82,11 @@ Future<void> showAddToPlaylistDialog(
                       children: [
                         if (state.errorMessage != null)
                           Text(state.errorMessage!),
+                        if (state.loadFailed)
+                          TextButton(
+                            onPressed: notifier.retryLoad,
+                            child: const Text('重试加载'),
+                          ),
                         for (final playlist in sortPlaylists(
                           state.playlists,
                           state.listSortField,
@@ -103,19 +108,21 @@ Future<void> showAddToPlaylistDialog(
                           ),
                         TextButton(
                           key: const ValueKey('playlist-dialog-create'),
-                          onPressed: () async {
-                            final name = await _askName(context);
-                            if (name == null || !context.mounted) return;
-                            try {
-                              await notifier.createPlaylist(
-                                name,
-                                initialTrackIds: ids,
-                              );
-                              if (context.mounted) Navigator.pop(context);
-                            } catch (_) {
-                              /* Provider displays the failure. */
-                            }
-                          },
+                          onPressed: state.loadFailed
+                              ? null
+                              : () async {
+                                  final name = await _askName(context);
+                                  if (name == null || !context.mounted) return;
+                                  try {
+                                    await notifier.createPlaylist(
+                                      name,
+                                      initialTrackIds: ids,
+                                    );
+                                    if (context.mounted) Navigator.pop(context);
+                                  } catch (_) {
+                                    /* Provider displays the failure. */
+                                  }
+                                },
                           child: const Text('新建歌单并加入'),
                         ),
                       ],
@@ -183,7 +190,7 @@ class PlaylistsPage extends ConsumerWidget {
                   children: [
                     FilledButton.icon(
                       key: const ValueKey('playlist-create-button'),
-                      onPressed: state.isLoading
+                      onPressed: state.isLoading || state.loadFailed
                           ? null
                           : () async {
                               final name = await _askName(context);
@@ -232,6 +239,14 @@ class PlaylistsPage extends ConsumerWidget {
                   Text(
                     state.errorMessage!,
                     style: const TextStyle(color: Colors.orangeAccent),
+                  ),
+                if (state.loadFailed)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: state.isLoading ? null : notifier.retryLoad,
+                      child: const Text('重试加载'),
+                    ),
                   ),
                 if (!state.isLoading && state.playlists.isEmpty)
                   const Padding(

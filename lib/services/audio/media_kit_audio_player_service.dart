@@ -91,6 +91,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     if (_player.platform case final NativePlayer native) {
       _refreshing = true;
       try {
+        final mediaPath = _currentFilePath;
         Future<String> read(String key) async {
           try {
             return await native.getProperty(key);
@@ -99,22 +100,38 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
           }
         }
 
+        Future<String> readMedia(String key) =>
+            mediaPath == null ||
+                mediaPath != _currentFilePath ||
+                _reopeningOutput ||
+                _disposed
+            ? Future.value('')
+            : read(key);
+
         Future<AudioFormatSnapshot> format(String key) async =>
             AudioFormatSnapshot(
-              sampleRate: int.tryParse(await read('$key/samplerate')),
-              channels: await read('$key/channels'),
-              channelCount: int.tryParse(await read('$key/channel-count')),
-              format: await read('$key/format'),
+              sampleRate: int.tryParse(await readMedia('$key/samplerate')),
+              channels: await readMedia('$key/channels'),
+              channelCount: int.tryParse(await readMedia('$key/channel-count')),
+              format: await readMedia('$key/format'),
             );
-        final source = await format('audio-params');
-        final output = await format('audio-out-params');
-        final driver = await read('current-ao');
+        final source = mediaPath == null
+            ? const AudioFormatSnapshot()
+            : await format('audio-params');
+        final output = mediaPath == null
+            ? const AudioFormatSnapshot()
+            : await format('audio-out-params');
+        final driver = await readMedia('current-ao');
         final device = await read('audio-device');
         final exclusive = await read('audio-exclusive');
         final filter = await read('af');
         final replayGain = await read('replaygain');
         final volume = double.tryParse(await read('volume'));
         if (_disposed || _reopeningOutput) return;
+        if (mediaPath != _currentFilePath) {
+          _scheduleRefresh();
+          return;
+        }
         _signal = AudioSignalPath.evaluate(
           source: source,
           output: output,
@@ -238,8 +255,9 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   Stream<bool> get playingStream =>
       _player.stream.playing.where((_) => !_reopeningOutput);
   @override
-  Stream<bool> get completedStream =>
-      _player.stream.completed.where((_) => !_reopeningOutput);
+  Stream<bool> get completedStream => _player.stream.completed.where(
+    (_) => !_reopeningOutput && _currentFilePath != null,
+  );
   @override
   Stream<double> get volumeStream =>
       _player.stream.volume.map((_) => _userVolume);
@@ -252,8 +270,10 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
         if (!await File(filePath).exists()) {
           throw FileSystemException('音频文件不存在', filePath);
         }
+        _currentFilePath = null;
         await _player.open(Media(filePath), play: play);
         _currentFilePath = filePath;
+        _scheduleRefresh();
       });
 
   @override
@@ -300,6 +320,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
     _reopeningOutput = true;
     try {
       await _player.stop();
+      _currentFilePath = null;
       if (releaseDelay) {
         await Future<void>.delayed(const Duration(milliseconds: 180));
       }
@@ -316,6 +337,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
             ),
             play: playback.playing,
           );
+          _currentFilePath = filePath;
         }
       }
     } finally {
@@ -473,6 +495,7 @@ class MediaKitAudioPlayerService implements AudioPlayerService {
   Future<void> stop() => _changeOutput(() async {
     _currentFilePath = null;
     await _player.stop();
+    _scheduleRefresh();
   });
   @override
   Future<void> setAudioFilter(String filterGraph) => _changeOutput(() async {

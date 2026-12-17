@@ -9,9 +9,11 @@ class PlaybackQueue {
     this.currentIndex,
     this.mode,
     List<int> order,
-    this.shuffleCursor,
-  ) : tracks = List.unmodifiable(tracks),
-      shuffleOrder = List.unmodifiable(order);
+    this.shuffleCursor, [
+    List<String> history = const [],
+  ]) : tracks = List.unmodifiable(tracks),
+       shuffleOrder = List.unmodifiable(order),
+       shuffleHistory = List.unmodifiable(history);
   factory PlaybackQueue() =>
       PlaybackQueue._([], -1, PlaybackMode.repeatAll, [], -1);
   final List<Track> tracks;
@@ -19,6 +21,8 @@ class PlaybackQueue {
   final PlaybackMode mode;
   final List<int> shuffleOrder;
   final int shuffleCursor;
+  final List<String> shuffleHistory;
+  static const _maxShuffleHistory = 100;
   Track? get currentTrack => currentIndex < 0 ? null : tracks[currentIndex];
 
   static List<int> _shuffle(int length, Random? random) {
@@ -84,6 +88,13 @@ class PlaybackQueue {
         -1,
       );
     }
+    if (tracks.length == 1) return this;
+    final history = [
+      ...shuffleHistory.skip(
+        max(0, shuffleHistory.length + 1 - _maxShuffleHistory),
+      ),
+      currentTrack!.id,
+    ];
     if (shuffleCursor + 1 < shuffleOrder.length) {
       return PlaybackQueue._(
         tracks,
@@ -91,6 +102,7 @@ class PlaybackQueue {
         mode,
         shuffleOrder,
         shuffleCursor + 1,
+        history,
       );
     }
     final order = _shuffle(tracks.length, random);
@@ -99,7 +111,7 @@ class PlaybackQueue {
       order[0] = order[1];
       order[1] = first;
     }
-    return PlaybackQueue._(tracks, order.first, mode, order, 0);
+    return PlaybackQueue._(tracks, order.first, mode, order, 0, history);
   }
 
   PlaybackQueue? previous({Random? random}) {
@@ -112,6 +124,21 @@ class PlaybackQueue {
         [],
         -1,
       );
+    }
+    final history = shuffleHistory.toList();
+    while (history.isNotEmpty) {
+      final id = history.removeLast();
+      final index = tracks.indexWhere((track) => track.id == id);
+      if (index >= 0) {
+        return PlaybackQueue._(
+          tracks,
+          index,
+          mode,
+          shuffleOrder,
+          shuffleOrder.indexOf(index),
+          history,
+        );
+      }
     }
     final cursor =
         (shuffleCursor - 1 + shuffleOrder.length) % shuffleOrder.length;
@@ -148,6 +175,13 @@ class PlaybackQueue {
       for (final old in shuffleOrder)
         if (positions.containsKey(tracks[old].id)) positions[tracks[old].id]!,
     ];
-    return PlaybackQueue._(retained, index, mode, order, order.indexOf(index));
+    return PlaybackQueue._(
+      retained,
+      index,
+      mode,
+      order,
+      order.indexOf(index),
+      shuffleHistory.where(positions.containsKey).toList(),
+    );
   }
 }

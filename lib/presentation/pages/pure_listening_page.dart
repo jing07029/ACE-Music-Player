@@ -45,7 +45,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
   bool _hudVisible = true;
   final Set<int> _pointers = {};
   double? _dragPosition;
-  String? _dragTrackId;
+  String? _scrubTrackId;
   double _vinylTurns = 0;
 
   static double? _playingTurns(PlaybackState state) =>
@@ -129,7 +129,10 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
     final player = ref.read(playbackProvider.notifier);
     final settings = ref.read(pureStageProvider.notifier);
     final doc = lyrics.document;
-    if (_dragTrackId != playback.currentTrack?.id) _dragPosition = null;
+    ref.listen(playbackProvider.select((s) => s.currentTrack?.id), (_, _) {
+      _scrubTrackId = null;
+      _dragPosition = null;
+    });
 
     Widget stageGestures(Widget child, {bool dismissible = false}) {
       if (desktop) return child;
@@ -183,7 +186,10 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
         },
         onPointerCancel: (e) {
           _pointers.remove(e.pointer);
-          setState(() => _dragPosition = null);
+          setState(() {
+            _scrubTrackId = null;
+            _dragPosition = null;
+          });
           _wake();
         },
         child: Scaffold(
@@ -765,6 +771,7 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                       Expanded(
                         child: PrecisionBar(
                           key: const ValueKey('stage-progress'),
+                          gestureScope: s.currentTrack?.id,
                           value: value,
                           max: max > 0 ? max : 1,
                           height: 18,
@@ -773,16 +780,34 @@ class _PureListeningPageState extends ConsumerState<PureListeningPage> {
                           onChangeStart: s.currentTrack == null || max <= 0
                               ? null
                               : (v) {
-                                  _dragTrackId = s.currentTrack!.id;
+                                  _scrubTrackId = s.currentTrack!.id;
                                   _dragPosition = v;
                                   _wake();
                                 },
                           onChanged: s.currentTrack == null || max <= 0
                               ? null
-                              : (v) => setState(() => _dragPosition = v),
+                              : (v) {
+                                  if (_scrubTrackId == s.currentTrack!.id) {
+                                    setState(() => _dragPosition = v);
+                                  }
+                                },
                           onChangeEnd: (v) {
-                            player.seek(Duration(milliseconds: v.round()));
-                            setState(() => _dragPosition = null);
+                            final id = _scrubTrackId;
+                            if (id != null &&
+                                id ==
+                                    ref
+                                        .read(playbackProvider)
+                                        .currentTrack
+                                        ?.id) {
+                              player.seek(
+                                Duration(milliseconds: v.round()),
+                                expectedTrackId: id,
+                              );
+                            }
+                            setState(() {
+                              _scrubTrackId = null;
+                              _dragPosition = null;
+                            });
                             _wake();
                           },
                         ),

@@ -17,6 +17,7 @@ class PrecisionBar extends StatefulWidget {
     this.activeColor,
     this.inactiveColor,
     this.showNeedle = true,
+    this.gestureScope,
   });
 
   final double value;
@@ -31,6 +32,8 @@ class PrecisionBar extends StatefulWidget {
   final Color? activeColor;
   final Color? inactiveColor;
   final bool showNeedle;
+  final Object? gestureScope;
+  bool get _enabled => onChanged != null && max > min;
 
   @override
   State<PrecisionBar> createState() => _PrecisionBarState();
@@ -41,6 +44,25 @@ class _PrecisionBarState extends State<PrecisionBar> {
   bool _dragging = false;
   double? _lastDragValue;
 
+  @override
+  void didUpdateWidget(covariant PrecisionBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget._enabled || widget.gestureScope != oldWidget.gestureScope) {
+      _dragging = false;
+      _lastDragValue = null;
+    }
+  }
+
+  void _finishDrag() {
+    if (!_dragging) return;
+    final value = _lastDragValue ?? widget.value;
+    setState(() {
+      _dragging = false;
+      _lastDragValue = null;
+    });
+    widget.onChangeEnd?.call(value);
+  }
+
   double _valueForLocalX(double dx, double width) {
     if (width <= 0 || widget.max <= widget.min) return widget.min;
     final ratio = (dx / width).clamp(0.0, 1.0);
@@ -49,7 +71,7 @@ class _PrecisionBarState extends State<PrecisionBar> {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = widget.onChanged != null && widget.max > widget.min;
+    final enabled = widget._enabled;
     final fraction = widget.max > widget.min
         ? ((widget.value - widget.min) / (widget.max - widget.min)).clamp(
             0.0,
@@ -71,6 +93,7 @@ class _PrecisionBarState extends State<PrecisionBar> {
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           return GestureDetector(
+            key: ValueKey((widget.gestureScope, enabled)),
             behavior: HitTestBehavior.opaque,
             onTapDown: !enabled
                 ? null
@@ -99,6 +122,7 @@ class _PrecisionBarState extends State<PrecisionBar> {
             onHorizontalDragUpdate: !enabled
                 ? null
                 : (details) {
+                    if (!_dragging) return;
                     final next = _valueForLocalX(
                       details.localPosition.dx,
                       width,
@@ -106,24 +130,8 @@ class _PrecisionBarState extends State<PrecisionBar> {
                     _lastDragValue = next;
                     widget.onChanged?.call(next);
                   },
-            onHorizontalDragEnd: !enabled
-                ? null
-                : (_) {
-                    final finalVal = _lastDragValue ?? widget.value;
-                    _dragging = false;
-                    _lastDragValue = null;
-                    setState(() {});
-                    widget.onChangeEnd?.call(finalVal);
-                  },
-            onHorizontalDragCancel: !enabled
-                ? null
-                : () {
-                    final finalVal = _lastDragValue ?? widget.value;
-                    _dragging = false;
-                    _lastDragValue = null;
-                    setState(() {});
-                    widget.onChangeEnd?.call(finalVal);
-                  },
+            onHorizontalDragEnd: !enabled ? null : (_) => _finishDrag(),
+            onHorizontalDragCancel: enabled ? _finishDrag : null,
             child: SizedBox(
               height: widget.height,
               width: double.infinity,

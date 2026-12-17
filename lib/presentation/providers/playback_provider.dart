@@ -75,7 +75,8 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   bool _opening = false;
   Future<void> _pending = Future.value();
   bool _opened = false;
-  bool _completionPending = false;
+  int _playGeneration = 0;
+  int? _pendingCompletionGeneration;
   String? _lastTrackId;
   double _lastNonZeroVolume = 0.8;
   bool _hasVolumeInput = false;
@@ -133,11 +134,19 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     });
     listen(_audio.errorStream, _error);
     listen(_audio.completedStream, (completed) {
-      if (!completed || !_opened || _completionPending) return;
-      _completionPending = true;
+      final generation = _playGeneration;
+      if (!completed ||
+          !_opened ||
+          _pendingCompletionGeneration == generation) {
+        return;
+      }
+      _pendingCompletionGeneration = generation;
       unawaited(
         _run(() async {
           try {
+            if (!ref.mounted || !_opened || generation != _playGeneration) {
+              return;
+            }
             if (state.mode == PlaybackMode.repeatOne) {
               await _audio.seek(Duration.zero);
               await _audio.play();
@@ -152,7 +161,9 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
               }
             }
           } finally {
-            _completionPending = false;
+            if (_pendingCompletionGeneration == generation) {
+              _pendingCompletionGeneration = null;
+            }
           }
         }),
       );
@@ -170,8 +181,9 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
           final oldId = state.currentTrack?.id;
           final queue = state.queue.reconcileWithLibrary(next.index.tracks);
           if (oldId != null && !next.index.tracks.any((t) => t.id == oldId)) {
-            await _audio.stop();
+            ++_playGeneration;
             _opened = false;
+            await _audio.stop();
             _stopMedia();
             state = state.copyWith(
               queue: queue,
@@ -223,12 +235,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
         'seek' when command.positionMs != null => seek(
           Duration(milliseconds: command.positionMs!),
         ),
-        'stop' => _run(() async {
-          await _audio.stop();
-          _opened = false;
-          state = state.copyWith(isPlaying: false, position: Duration.zero);
-          _stopMedia();
-        }),
+        'stop' => stop(),
         'duckStart' => _run(() => _audio.setDucked(true)),
         'duckEnd' => _run(() => _audio.setDucked(false)),
         _ => Future.value(),
@@ -333,6 +340,12 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     return _persist(_preferences());
   }
 
+  Future<void> flushPendingSaves() {
+    _volumeSaveTimer?.cancel();
+    _volumeSaveTimer = null;
+    return _unsavedVolume == null ? _pendingSave : _save();
+  }
+
   void _scheduleVolumeSave() {
     _volumeSaveTimer?.cancel();
     _unsavedVolume = _preferences();
@@ -368,6 +381,7 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   Future<void> _open(PlaybackQueue queue) async {
     final track = queue.currentTrack;
     if (track == null) return;
+    ++_playGeneration;
     final wasOpened = _opened;
     _opened = false;
     _opening = true;
@@ -441,18 +455,23 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
   /// Await the same command queue so a pending open cannot retain the file.
   /// Let stop failures propagate to abort disk deletion safely.
   Future<void> stopForFileDeletion() {
-    final result = _pending.then((_) async {
-      _opened = false;
-      await _audio.stop();
-      if (ref.mounted) {
-        state = state.copyWith(isPlaying: false, position: Duration.zero);
-        _stopMedia();
-      }
-    });
+    final result = _pending.then((_) => _stop());
     _pending = result.catchError((Object error) {
       if (ref.mounted) _error(error);
     });
     return result;
+  }
+
+  Future<void> stop() => _run(_stop);
+
+  Future<void> _stop() async {
+    ++_playGeneration;
+    _opened = false;
+    await _audio.stop();
+    if (ref.mounted) {
+      state = state.copyWith(isPlaying: false, position: Duration.zero);
+      _stopMedia();
+    }
   }
 
   Future<void> next() => _run(() async {
@@ -463,17 +482,23 @@ class PlaybackNotifier extends Notifier<PlaybackState> {
     final queue = state.queue.previous();
     if (queue != null) await _open(queue);
   });
-  Future<void> seek(Duration position) => _run(() async {
-    if (!_opened) return;
-    final target = Duration(
-      microseconds: position.inMicroseconds.clamp(
-        0,
-        state.duration.inMicroseconds < 0 ? 0 : state.duration.inMicroseconds,
-      ),
-    );
-    await _audio.seek(target);
-    if (ref.mounted) _syncMedia(state, seekPosition: target);
-  });
+  Future<void> seek(Duration position, {String? expectedTrackId}) => _run(
+    () async {
+      if (!_opened ||
+          (expectedTrackId != null &&
+              state.currentTrack?.id != expectedTrackId)) {
+        return;
+      }
+      final target = Duration(
+        microseconds: position.inMicroseconds.clamp(
+          0,
+          state.duration.inMicroseconds < 0 ? 0 : state.duration.inMicroseconds,
+        ),
+      );
+      await _audio.seek(target);
+      if (ref.mounted) _syncMedia(state, seekPosition: target);
+    },
+  );
   Future<void> cycleMode() => _run(() async {
     state = state.copyWith(queue: state.queue.setMode(state.mode.nextMode));
     await _save();

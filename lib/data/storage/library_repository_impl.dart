@@ -27,24 +27,26 @@ class LibraryRepositoryImpl implements LibraryRepository {
     deletionErrors.clear();
     final old = await loadIndex();
     final excluded = old.excludedFilePaths.toSet();
+    final removed = <String>{};
     for (final track in old.tracks.where((t) => trackIds.contains(t.id))) {
       final key = normalizeTrackPath(p.absolute(track.filePath));
       if (!deleteFiles) {
         excluded.add(key);
       } else {
         try {
-          final file = File(track.filePath);
-          if (await file.exists()) await file.delete();
+          await File(track.filePath).delete();
+        } on PathNotFoundException {
+          // A file already removed outside the app can leave the index too.
         } catch (error) {
           deletionErrors[track.filePath] = error.toString();
-          // Keep failed deletions hidden too, so a rescan cannot resurrect them.
-          excluded.add(key);
+          continue;
         }
       }
+      removed.add(track.id);
     }
     return _save(
       old.copyWith(
-        tracks: old.tracks.where((t) => !trackIds.contains(t.id)).toList(),
+        tracks: old.tracks.where((t) => !removed.contains(t.id)).toList(),
         excludedFilePaths: excluded.toList(),
         updatedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
@@ -53,11 +55,10 @@ class LibraryRepositoryImpl implements LibraryRepository {
 
   final Directory? directory;
   final MusicLibraryScanner scanner;
-  Future<Directory>? _resolvedDirectory;
+  Directory? _resolvedDirectory;
   Future<void> _tail = Future.value();
-  Future<Directory> get _storage => _resolvedDirectory ??= directory != null
-      ? Future.value(directory)
-      : getApplicationSupportDirectory();
+  Future<Directory> get _storage async => _resolvedDirectory ??=
+      directory ?? await getApplicationSupportDirectory();
 
   // Serialize mutations so scan and lyric updates cannot overwrite one another.
   Future<T> _exclusive<T>(Future<T> Function() action) {
@@ -70,12 +71,13 @@ class LibraryRepositoryImpl implements LibraryRepository {
       LocalJsonStore(p.join((await _storage).path, 'library_index.json'));
   @override
   Future<LibraryIndex> loadIndex() async {
-    final json = await (await _store).read();
+    final store = await _store;
+    final json = await store.read();
     if (json == null) return LibraryIndex();
     try {
       return LibraryIndex.fromJson(json);
-    } on Object {
-      return LibraryIndex();
+    } on Object catch (error) {
+      throw LocalJsonReadException(store.filePath, error);
     }
   }
 

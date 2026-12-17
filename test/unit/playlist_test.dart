@@ -12,6 +12,7 @@ import 'package:ace_music_player/domain/models/playlist.dart';
 import 'package:ace_music_player/domain/models/track.dart';
 import 'package:ace_music_player/domain/repositories/playlist_repository.dart';
 import 'package:ace_music_player/data/storage/playlist_repository_impl.dart';
+import 'package:ace_music_player/data/storage/local_json_store.dart';
 import 'package:ace_music_player/presentation/providers/library_provider.dart';
 import 'package:ace_music_player/presentation/providers/playback_provider.dart';
 import 'package:ace_music_player/presentation/providers/playlist_provider.dart';
@@ -145,29 +146,38 @@ void main() {
       a,
     );
   });
-  test('atomic repository Chinese path round trip, concurrent writes and corrupt fallback', () async {
-    final directory = await Directory.systemTemp.createTemp('ace-playlist-');
-    addTearDown(() => directory.delete(recursive: true));
-    final nested = Directory(p.join(directory.path, '中文歌单'));
-    final repo = PlaylistRepositoryImpl(directory: nested);
-    expect(await repo.loadPlaylists(), isEmpty);
-    final a = Playlist(id: 'a', name: '晴天');
-    final b = Playlist(id: 'b', name: '夜曲');
-    await Future.wait([
-      repo.savePlaylists([a]),
-      repo.savePlaylists([a, b]),
-    ]);
-    expect(await PlaylistRepositoryImpl(directory: nested).loadPlaylists(), [
-      a,
-      b,
-    ]);
-    final file = File(p.join(nested.path, 'playlists.json'));
-    expect(jsonDecode(await file.readAsString())['schemaVersion'], 1);
-    await file.writeAsString('{broken');
-    expect(await repo.loadPlaylists(), isEmpty);
-    await file.writeAsString('{"playlists": {}}');
-    expect(await repo.loadPlaylists(), isEmpty);
-  });
+  test(
+    'atomic repository round trip in a Chinese path and corrupt read errors',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('ace-playlist-');
+      addTearDown(() => directory.delete(recursive: true));
+      final nested = Directory(p.join(directory.path, '中文歌单'));
+      final repo = PlaylistRepositoryImpl(directory: nested);
+      expect(await repo.loadPlaylists(), isEmpty);
+      final a = Playlist(id: 'a', name: '晴天');
+      final b = Playlist(id: 'b', name: '夜曲');
+      await Future.wait([
+        repo.savePlaylists([a]),
+        repo.savePlaylists([a, b]),
+      ]);
+      expect(await PlaylistRepositoryImpl(directory: nested).loadPlaylists(), [
+        a,
+        b,
+      ]);
+      final file = File(p.join(nested.path, 'playlists.json'));
+      expect(jsonDecode(await file.readAsString())['schemaVersion'], 1);
+      await file.writeAsString('{broken');
+      await expectLater(
+        repo.loadPlaylists(),
+        throwsA(isA<LocalJsonReadException>()),
+      );
+      await file.writeAsString('{"playlists": {}}');
+      await expectLater(
+        repo.loadPlaylists(),
+        throwsA(isA<LocalJsonReadException>()),
+      );
+    },
+  );
   test('notifier CRUD, serial load/save, sorting, visible reordering and offline preservation', () async {
     final repo = MemoryPlaylistRepository()
       ..loading = Completer<List<Playlist>>();

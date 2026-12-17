@@ -19,13 +19,28 @@ class PlaylistRepositoryImpl implements PlaylistRepository {
   );
   @override
   Future<List<Playlist>> loadPlaylists() async {
-    final json = await (await _store()).read();
-    if (json?['playlists'] is! List) return [];
-    return (json!['playlists'] as List)
-        .whereType<Map<String, dynamic>>()
-        .map(Playlist.fromJson)
-        .where((p) => p.id.isNotEmpty)
-        .toList();
+    final store = await _store();
+    final json = await store.read();
+    if (json == null) return [];
+    try {
+      return [
+        for (final entry in json['playlists'] as List)
+          _parsePlaylist(entry as Map<String, dynamic>),
+      ];
+    } on Object catch (error) {
+      throw LocalJsonReadException(store.filePath, error);
+    }
+  }
+
+  Playlist _parsePlaylist(Map<String, dynamic> json) {
+    final playlist = Playlist.fromJson(json);
+    final trackIds = json['trackIds'];
+    if (playlist.id.isEmpty ||
+        (trackIds != null &&
+            (trackIds is! List || trackIds.any((id) => id is! String)))) {
+      throw const FormatException('歌单 ID 或曲目列表无效');
+    }
+    return playlist;
   }
 
   @override

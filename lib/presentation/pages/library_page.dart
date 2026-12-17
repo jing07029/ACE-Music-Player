@@ -30,6 +30,7 @@ class LibraryPage extends ConsumerWidget {
     final state = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);
     final busy = state.isLoading || state.isScanning;
+    final writesBlocked = busy || state.loadFailed;
     final accent = Theme.of(context).colorScheme.primary;
 
     final picker = ref.watch(localFilePickerProvider);
@@ -137,6 +138,14 @@ class LibraryPage extends ConsumerWidget {
                     style: const TextStyle(color: Colors.orangeAccent),
                   ),
                 ),
+              if (state.loadFailed)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: state.isLoading ? null : notifier.retryLoad,
+                    child: const Text('重试加载'),
+                  ),
+                ),
               if (busy) ...[
                 const LinearProgressIndicator(minHeight: 2),
                 const SizedBox(height: 8),
@@ -175,7 +184,7 @@ class LibraryPage extends ConsumerWidget {
                         ),
                       ],
                       OutlinedButton(
-                        onPressed: busy ? null : quickScan,
+                        onPressed: writesBlocked ? null : quickScan,
                         child: const Text('快速扫描本机音乐目录'),
                       ),
                     ],
@@ -209,7 +218,7 @@ class LibraryPage extends ConsumerWidget {
                 const SizedBox(height: 24),
                 Center(
                   child: FilledButton.icon(
-                    onPressed: busy ? null : pick,
+                    onPressed: writesBlocked ? null : pick,
                     icon: const AceIcon(
                       AceIconType.addFolder,
                       size: 15,
@@ -232,7 +241,7 @@ class LibraryPage extends ConsumerWidget {
                       ),
                     ),
                     FilledButton.icon(
-                      onPressed: busy ? null : pick,
+                      onPressed: writesBlocked ? null : pick,
                       icon: const AceIcon(
                         AceIconType.addFolder,
                         size: 14,
@@ -242,7 +251,7 @@ class LibraryPage extends ConsumerWidget {
                     ),
                     if (state.index.rootDirectories.isNotEmpty)
                       OutlinedButton.icon(
-                        onPressed: busy ? null : notifier.rescanAll,
+                        onPressed: writesBlocked ? null : notifier.rescanAll,
                         icon: const AceIcon(
                           AceIconType.rescan,
                           size: 14,
@@ -391,7 +400,8 @@ class LibraryPage extends ConsumerWidget {
                               ),
                               TextButton(
                                 onPressed:
-                                    busy || state.selectedTrackIds.isEmpty
+                                    writesBlocked ||
+                                        state.selectedTrackIds.isEmpty
                                     ? null
                                     : () => notifier.removeSelectedTracks(),
                                 child: const Text('从曲库移除'),
@@ -401,7 +411,8 @@ class LibraryPage extends ConsumerWidget {
                                   foregroundColor: const Color(0xFFFF7A7A),
                                 ),
                                 onPressed:
-                                    busy || state.selectedTrackIds.isEmpty
+                                    writesBlocked ||
+                                        state.selectedTrackIds.isEmpty
                                     ? null
                                     : deleteSelected,
                                 child: const Text('删除本地文件'),
@@ -424,7 +435,7 @@ class LibraryPage extends ConsumerWidget {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton.icon(
-                      onPressed: busy ? null : notifier.rescanAll,
+                      onPressed: writesBlocked ? null : notifier.rescanAll,
                       icon: const AceIcon(
                         AceIconType.rescan,
                         size: 14,
@@ -452,7 +463,7 @@ class LibraryPage extends ConsumerWidget {
                               fontFamily: 'monospace',
                             ),
                           ),
-                          onDeleted: busy
+                          onDeleted: writesBlocked
                               ? null
                               : () => notifier.removeDirectory(root),
                           deleteButtonTooltipMessage: '移除文件夹',

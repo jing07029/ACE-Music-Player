@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/platform/audio_session_monitor.dart';
@@ -41,6 +42,9 @@ class AudioEffectState {
 class AudioEffectNotifier extends Notifier<AudioEffectState> {
   int _revision = 0;
   String? _appliedDevice;
+  List<({String id, String description})>? _deviceSignature;
+  Timer? _deviceRefreshTimer;
+  bool _hasConfig = false;
 
   bool _usesExclusive(AudioEffectConfig config) =>
       ref.read(windowsAudioOutputProvider) &&
@@ -61,6 +65,12 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
       );
     });
     final devices = audio.audioDevicesStream.listen((value) {
+      final signature = [
+        for (final device in value)
+          (id: device.name, description: device.description),
+      ]..sort((a, b) => a.id.compareTo(b.id));
+      if (listEquals(_deviceSignature, signature)) return;
+      _deviceSignature = signature;
       state = AudioEffectState(
         effectiveExclusiveActive: state.effectiveExclusiveActive,
         config: state.config,
@@ -68,8 +78,15 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
         audioDevices: List.unmodifiable(value),
         errorMessage: state.errorMessage,
       );
+      if (ref.read(windowsAudioOutputProvider)) {
+        _deviceRefreshTimer?.cancel();
+        _deviceRefreshTimer = Timer(const Duration(milliseconds: 120), () {
+          if (ref.mounted && _hasConfig) unawaited(_apply(state.config));
+        });
+      }
     });
     ref.onDispose(() {
+      _deviceRefreshTimer?.cancel();
       unawaited(signal.cancel());
       unawaited(devices.cancel());
     });
@@ -80,8 +97,9 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
             .read(settingsRepositoryProvider)
             .loadAudioEffectConfig();
         if (!ref.mounted || revision != _revision) return;
+        _hasConfig = true;
         state = AudioEffectState(
-          effectiveExclusiveActive: _usesExclusive(config),
+          effectiveExclusiveActive: state.effectiveExclusiveActive,
           config: config,
           signalPath: state.signalPath,
           audioDevices: state.audioDevices,
@@ -115,10 +133,18 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
           if (!current()) return;
           final windows = ref.read(windowsAudioOutputProvider);
           final exclusive = _usesExclusive(config);
+          final deviceId =
+              windows &&
+                  _deviceSignature != null &&
+                  !state.audioDevices.any(
+                    (device) => device.name == config.audioDeviceId,
+                  )
+              ? 'auto'
+              : config.audioDeviceId;
           final endpoint = windows
               ? await ref
                     .read(audioSessionMonitorProvider)
-                    .queryEndpointVolume(audioDeviceId: config.audioDeviceId)
+                    .queryEndpointVolume(audioDeviceId: deviceId)
               : const EndpointVolumeSnapshot();
           if (!current()) return;
 
@@ -132,48 +158,100 @@ class AudioEffectNotifier extends Notifier<AudioEffectState> {
           await audio.setReplayGain(
             config.enabled && config.loudnessNormalization,
           );
-          if (_appliedDevice != config.audioDeviceId) {
-            await audio.setAudioDevice(config.audioDeviceId);
-            _appliedDevice = config.audioDeviceId;
+          if (_appliedDevice != deviceId) {
+            await audio.setAudioDevice(deviceId);
+            _appliedDevice = deviceId;
           }
           if (!windows) return;
 
           final mixRate = endpoint.hasValidMixSampleRate
               ? endpoint.mixSampleRate
               : null;
-          if (!exclusive) {
+          Future<void> useSharedOutput() async {
             await audio.setSharedOutputTarget(
               mixSampleRate: mixRate,
               limiterHeadroomDb: windowsSharedLimiterHeadroomDb,
             );
+            await audio.setExclusiveAudio(
+              false,
+              allowSoftwareVolume: config.exclusiveSoftwareVolume,
+              sharedMixSampleRate: mixRate,
+            );
           }
-          await audio.setExclusiveAudio(
-            exclusive,
-            allowSoftwareVolume: config.exclusiveSoftwareVolume,
-            systemCompensationDb: exclusive
-                ? endpoint.exclusiveCompensationDb
-                : 0,
-            systemMuted: exclusive && endpoint.exclusiveSystemMuted,
-            sharedMixSampleRate: exclusive ? null : mixRate,
-          );
+
+          if (!exclusive) {
+            await useSharedOutput();
+          } else {
+            try {
+              await audio.setExclusiveAudio(
+                true,
+                allowSoftwareVolume: config.exclusiveSoftwareVolume,
+                systemCompensationDb: endpoint.exclusiveCompensationDb,
+                systemMuted: endpoint.exclusiveSystemMuted,
+              );
+            } catch (error) {
+              if (!current()) return;
+              final fallback = config.copyWith(
+                exclusiveMode: AudioExclusiveMode.off,
+              );
+              final save = _save(fallback);
+              _setOutputState(
+                false,
+                config: fallback,
+                error: '独占开启失败，正在恢复共享模式（$error）',
+              );
+              try {
+                await useSharedOutput();
+                if (ref.mounted && identical(state.config, fallback)) {
+                  _setOutputState(false, error: '独占开启失败，已回退共享模式（$error）');
+                }
+              } catch (fallbackError) {
+                if (ref.mounted && identical(state.config, fallback)) {
+                  _setOutputState(
+                    false,
+                    error: '独占开启失败（$error），恢复共享模式失败（$fallbackError）',
+                  );
+                }
+              }
+              await save;
+              return;
+            }
+          }
+          if (ref.mounted) {
+            _setOutputState(exclusive, error: state.errorMessage);
+          }
         })
         .catchError((Object error) => _error(error));
     return _pendingFilter;
   }
 
-  Future<void> _update(AudioEffectConfig config) async {
-    ++_revision;
+  void _setOutputState(
+    bool exclusive, {
+    AudioEffectConfig? config,
+    String? error,
+  }) {
     state = AudioEffectState(
-      effectiveExclusiveActive: _usesExclusive(config),
-      config: config,
+      effectiveExclusiveActive: exclusive,
+      config: config ?? state.config,
       signalPath: state.signalPath,
       audioDevices: state.audioDevices,
+      errorMessage: error,
     );
+  }
+
+  Future<void> _save(AudioEffectConfig config) {
     final settings = ref.read(settingsRepositoryProvider);
     _pendingSave = _pendingSave
         .then((_) => settings.saveAudioEffectConfig(config))
         .catchError((Object error) => _error(error));
-    await Future.wait([_apply(config), _pendingSave]);
+    return _pendingSave;
+  }
+
+  Future<void> _update(AudioEffectConfig config) async {
+    ++_revision;
+    _hasConfig = true;
+    _setOutputState(state.effectiveExclusiveActive, config: config);
+    await Future.wait([_apply(config), _save(config)]);
   }
 
   Future<void> setAudioDevice(String id) => _update(

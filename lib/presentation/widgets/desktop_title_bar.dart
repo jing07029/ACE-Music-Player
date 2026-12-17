@@ -16,9 +16,9 @@ class DesktopTitleBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isDesktop = ref.watch(desktopWindowControllerProvider).isDesktop;
+    final controller = ref.watch(desktopWindowControllerProvider);
     final window = ref.watch(windowProvider);
-    if (!isDesktop ||
+    if (!controller.isDesktop ||
         !window.preferences.borderless ||
         window.preferences.fullScreen) {
       return const SizedBox.shrink();
@@ -90,13 +90,14 @@ class DesktopTitleBar extends ConsumerWidget {
                 iconSize: 14,
                 onPressed: actions.toggleFullScreen,
               ),
-              AceIconButton(
-                icon: AceIconType.restore,
-                tooltip: '切换桌面悬浮窗',
-                size: 36,
-                iconSize: 14,
-                onPressed: actions.enterDesktopMiniMode,
-              ),
+              if (controller.supportsDesktopMini)
+                AceIconButton(
+                  icon: AceIconType.restore,
+                  tooltip: '切换桌面悬浮窗',
+                  size: 36,
+                  iconSize: 14,
+                  onPressed: actions.enterDesktopMiniMode,
+                ),
               AceIconButton(
                 icon: AceIconType.minimize,
                 tooltip: '最小化',

@@ -76,9 +76,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     final isFullScreen = ref.watch(
       windowProvider.select((s) => s.preferences.fullScreen),
     );
-    final desktop = ref.watch(desktopWindowControllerProvider).isDesktop;
+    final controller = ref.watch(desktopWindowControllerProvider);
+    final desktop = controller.isDesktop;
     ref.listen(windowProvider.select((s) => s.isDesktopMiniMode), (_, mini) {
-      if (mini) {
+      if (controller.supportsDesktopMini && mini) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && ref.read(windowProvider).isDesktopMiniMode) {
             Navigator.of(context).popUntil((route) => route.isFirst);
@@ -86,7 +87,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         });
       }
     });
-    if (ref.watch(windowProvider.select((s) => s.isDesktopMiniMode))) {
+    if (controller.supportsDesktopMini &&
+        ref.watch(windowProvider.select((s) => s.isDesktopMiniMode))) {
       return const DesktopMiniWidget();
     }
 

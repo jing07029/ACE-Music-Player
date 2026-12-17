@@ -11,6 +11,8 @@ abstract final class PlatformService {
   static bool get isDesktop =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
+  static bool get supportsDesktopMini => Platform.isWindows;
+
   static bool get isAndroid => Platform.isAndroid;
 
   static bool get isMobile => Platform.isAndroid || Platform.isIOS;
@@ -38,6 +40,7 @@ abstract interface class DesktopWindowController {
   Stream<TrayAction> get trayActionStream;
   Future<void> restore();
   bool get isDesktop;
+  bool get supportsDesktopMini;
   Stream<void> get closeRequestedStream;
   Stream<void> get minimizeRequestedStream;
   Future<void> setInterceptMinimize(bool enabled);
@@ -144,6 +147,8 @@ class NativeDesktopWindowController implements DesktopWindowController {
   bool _borderless = false;
   @override
   bool get isDesktop => PlatformService.isDesktop;
+  @override
+  bool get supportsDesktopMini => PlatformService.supportsDesktopMini;
   Window get _window =>
       WindowManager.instance.getCurrent() ??
       (throw StateError('Desktop window is unavailable.'));

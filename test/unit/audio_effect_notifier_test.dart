@@ -17,7 +17,126 @@ class DelayedEffects extends FakeSettingsRepository {
   Future<AudioEffectConfig> loadAudioEffectConfig() => load.future;
 }
 
+class ExclusiveFailureAudio extends FakeAudioPlayerService {
+  final enable = Completer<void>();
+
+  @override
+  Future<void> setExclusiveAudio(
+    bool value, {
+    bool allowSoftwareVolume = true,
+    double systemCompensationDb = 0,
+    bool systemMuted = false,
+    int? sharedMixSampleRate,
+  }) async {
+    if (value) await enable.future;
+    await super.setExclusiveAudio(
+      value,
+      allowSoftwareVolume: allowSoftwareVolume,
+      systemCompensationDb: systemCompensationDb,
+      systemMuted: systemMuted,
+      sharedMixSampleRate: sharedMixSampleRate,
+    );
+  }
+}
+
 void main() {
+  testWidgets('failed exclusive activation restores shared volume and EQ', (
+    tester,
+  ) async {
+    final audio = ExclusiveFailureAudio();
+    final settings = FakeSettingsRepository();
+    final c = ProviderContainer.test(
+      overrides: [
+        audioPlayerServiceProvider.overrideWithValue(audio),
+        audioSessionMonitorProvider.overrideWithValue(
+          FakeAudioSessionMonitor(),
+        ),
+        settingsRepositoryProvider.overrideWithValue(settings),
+        windowsAudioOutputProvider.overrideWithValue(true),
+      ],
+    );
+    addTearDown(audio.dispose);
+    final notifier = c.read(audioEffectProvider.notifier);
+    await notifier.applyPreset(AudioEffectPreset.bassBoost);
+    await notifier.setExclusiveSoftwareVolume(false);
+    final activation = notifier.setExclusiveMode(AudioExclusiveMode.always);
+    await tester.pump();
+    expect(c.read(audioEffectProvider).isVolumeLocked, false);
+    audio.enable.completeError(StateError('device busy'));
+    await activation;
+    final state = c.read(audioEffectProvider);
+    expect(state.effectiveExclusiveActive, false);
+    expect(state.isVolumeLocked, false);
+    expect(state.config.exclusiveMode, AudioExclusiveMode.off);
+    expect(state.errorMessage, contains('已回退共享模式'));
+    expect(settings.audioEffect, state.config);
+    await notifier.setEqBand(0, 4);
+    expect(audio.appliedFilterGraph, contains('g=4'));
+  });
+
+  testWidgets(
+    'device changes debounce endpoint refresh and preserve the selected device',
+    (tester) async {
+      final audio = FakeAudioPlayerService();
+      final settings = FakeSettingsRepository();
+      final monitor = FakeAudioSessionMonitor();
+      final c = ProviderContainer.test(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          audioSessionMonitorProvider.overrideWithValue(monitor),
+          settingsRepositoryProvider.overrideWithValue(settings),
+          windowsAudioOutputProvider.overrideWithValue(true),
+        ],
+      );
+      addTearDown(audio.dispose);
+      final notifier = c.read(audioEffectProvider.notifier);
+      const dac = AudioOutputDevice(name: 'wasapi/dac', description: 'DAC');
+      const speakers = AudioOutputDevice(
+        name: 'wasapi/speakers',
+        description: 'Speakers',
+      );
+      audio.devices.add(const [AudioOutputDevice.auto, dac]);
+      await tester.pump(const Duration(milliseconds: 150));
+      await notifier.setAudioDevice(dac.name);
+      await notifier.setExclusiveMode(AudioExclusiveMode.always);
+      monitor.endpointQueries.clear();
+      monitor.endpoint = const EndpointVolumeSnapshot(
+        available: true,
+        levelDb: -9,
+        muted: true,
+        mixSampleRate: 96000,
+      );
+      audio.devices.add(const [AudioOutputDevice.auto, dac, speakers]);
+      audio.devices.add(const [AudioOutputDevice.auto, speakers]);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(monitor.endpointQueries, ['auto']);
+      expect(audio.deviceHistory.last, 'auto');
+      expect(audio.exclusiveCompensationHistory.last, (db: 0.0, muted: true));
+      monitor.endpoint = const EndpointVolumeSnapshot(
+        available: true,
+        levelDb: -9,
+        mixSampleRate: 96000,
+      );
+      audio.devices.add(const [AudioOutputDevice.auto]);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(audio.exclusiveCompensationHistory.last, (db: 9.0, muted: false));
+      expect(settings.audioEffect.audioDeviceId, dac.name);
+      monitor.endpointQueries.clear();
+      audio.devices.add(const [AudioOutputDevice.auto]);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(monitor.endpointQueries, isEmpty);
+
+      await notifier.setExclusiveMode(AudioExclusiveMode.off);
+      monitor.endpointQueries.clear();
+      monitor.endpoint = const EndpointVolumeSnapshot(mixSampleRate: 48000);
+      audio.devices.add(const [AudioOutputDevice.auto, speakers, dac]);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(monitor.endpointQueries, [dac.name]);
+      expect(audio.deviceHistory.last, dac.name);
+      expect(audio.sharedOutputTargets.last.mixRate, 48000);
+    },
+  );
+
   testWidgets(
     'Windows queries MixFormat, switches exclusive manually and leaves no polling',
     (tester) async {

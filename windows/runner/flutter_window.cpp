@@ -24,9 +24,39 @@ MONITORINFO MonitorInfoForWindow(HWND hwnd) {
 }
 
 bool IsUsableMainRect(const RECT& rect) {
-  return rect.right - rect.left >= 900 && rect.bottom - rect.top >= 600 &&
-         rect.left > -10000 && rect.top > -10000 &&
-         MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) != nullptr;
+  return rect.right > rect.left && rect.bottom > rect.top;
+}
+
+MONITORINFO ClampMainRectToMonitorWorkArea(RECT& rect, HWND hwnd) {
+  const bool usable = IsUsableMainRect(rect);
+  MONITORINFO monitor = {sizeof(MONITORINFO)};
+  if (!usable ||
+      !GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST),
+                       &monitor)) {
+    monitor = MonitorInfoForWindow(hwnd);
+  }
+  const RECT& work = monitor.rcWork;
+  const LONG work_width = work.right - work.left;
+  const LONG work_height = work.bottom - work.top;
+  if (work_width <= 0 || work_height <= 0) return monitor;
+
+  const double scale = GetDpiForWindow(hwnd) / 96.0;
+  const LONG width = std::min(
+      usable ? rect.right - rect.left : static_cast<LONG>(1180 * scale),
+      work_width);
+  const LONG height = std::min(
+      usable ? rect.bottom - rect.top : static_cast<LONG>(740 * scale),
+      work_height);
+  const LONG left = usable
+      ? std::clamp(rect.left, work.left, work.right - width)
+      : work.left + (work_width - width) / 2;
+  const LONG top_clearance = std::clamp(
+      static_cast<LONG>(32 * scale), height, work_height);
+  const LONG top = usable
+      ? std::clamp(rect.top, work.top, work.bottom - top_clearance)
+      : work.top + (work_height - height) / 2;
+  rect = {left, top, left + width, top + height};
+  return monitor;
 }
 
 // WINDOWPLACEMENT uses work-area coordinates for taskbar windows.
@@ -180,22 +210,13 @@ bool FlutterWindow::OnCreate() {
                               sizeof(kDefaultCorners));
         WINDOWPLACEMENT placement = saved_placement_;
         RECT rect = saved_rect_;
-        if (!IsUsableMainRect(rect)) {
-          const auto monitor = MonitorInfoForWindow(hwnd);
-          const RECT& work = monitor.rcWork;
-          const double scale = GetDpiForWindow(hwnd) / 96.0;
-          const LONG width = std::min(static_cast<LONG>(1180 * scale),
-                                      work.right - work.left);
-          const LONG height = std::min(static_cast<LONG>(740 * scale),
-                                       work.bottom - work.top);
-          const LONG left = work.left + (work.right - work.left - width) / 2;
-          const LONG top = work.top + (work.bottom - work.top - height) / 2;
-          rect = {left, top, left + width, top + height};
-          placement.rcNormalPosition = rect;
+        const bool maximized =
+            IsUsableMainRect(rect) && placement.showCmd == SW_SHOWMAXIMIZED;
+        const auto monitor = ClampMainRectToMonitorWorkArea(rect, hwnd);
+        placement.rcNormalPosition = rect;
+        if (!(saved_ex_style_ & WS_EX_TOOLWINDOW)) {
           OffsetPlacementRect(placement.rcNormalPosition, monitor, -1);
-          placement.showCmd = SW_SHOWNORMAL;
         }
-        const bool maximized = placement.showCmd == SW_SHOWMAXIMIZED;
         if (!maximized) {
           placement.showCmd = SW_SHOWNORMAL;
           placement.flags = 0;

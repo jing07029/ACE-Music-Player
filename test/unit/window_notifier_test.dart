@@ -40,6 +40,56 @@ class HangingStopAudio extends FakeAudioPlayerService {
 }
 
 void main() {
+  test('unsupported mini capability uses normal desktop minimize', () async {
+    final controller = FakeDesktopWindowController(supportsDesktopMini: false);
+    final settings = FakeSettingsRepository()
+      ..windowPreferences = const WindowPreferences(
+        minimizeToDesktopWidgetOnMinimize: true,
+      );
+    final c = ProviderContainer.test(
+      overrides: [
+        settingsRepositoryProvider.overrideWithValue(settings),
+        desktopWindowControllerProvider.overrideWithValue(controller),
+      ],
+    );
+    final notifier = c.read(windowProvider.notifier);
+    await Future<void>.delayed(Duration.zero);
+    await notifier.minimize();
+    await notifier.enterDesktopMiniMode();
+    expect(controller.calls, ['apply', 'intercept:false', 'minimize']);
+    expect(c.read(windowProvider).isDesktopMiniMode, false);
+  });
+
+  testWidgets(
+    'forceClose persists the latest volume within the debounce window',
+    (tester) async {
+      final settings = FakeSettingsRepository();
+      final controller = FakeDesktopWindowController();
+      final audio = OrderedStopAudio(controller.calls);
+      final c = ProviderContainer.test(
+        overrides: [
+          audioPlayerServiceProvider.overrideWithValue(audio),
+          settingsRepositoryProvider.overrideWithValue(settings),
+          desktopWindowControllerProvider.overrideWithValue(controller),
+          libraryRepositoryProvider.overrideWithValue(
+            MemoryLibraryRepository(LibraryIndex()),
+          ),
+        ],
+      );
+      addTearDown(audio.dispose);
+      final playback = c.read(playbackProvider.notifier);
+      final window = c.read(windowProvider.notifier);
+      await tester.pump();
+      await playback.setVolume(0.47);
+      expect(settings.playbackSaves, isEmpty);
+      await window.forceClose();
+      expect(settings.playbackSaves.single.volume, 0.47);
+      expect(controller.calls, containsAllInOrder(['stop', 'forceClose']));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(settings.playbackSaves, hasLength(1));
+    },
+  );
+
   testWidgets('force close proceeds after 300ms audio timeout', (tester) async {
     final windows = FakeDesktopWindowController();
     final audio = HangingStopAudio();

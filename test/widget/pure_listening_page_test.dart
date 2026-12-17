@@ -77,6 +77,37 @@ mountStage(
 }
 
 void main() {
+  for (final shell in [false, true]) {
+    testWidgets(
+      'switching tracks cancels the active seek gesture (shell=$shell)',
+      (tester) async {
+        final (container, audio, _) = await mountStage(tester, shell: shell);
+        final player = container.read(playbackProvider.notifier);
+        await player.playQueue([sampleTrack(), sampleTrack(id: 'second')]);
+        await tester.pumpAndSettle();
+        final progress = find.byKey(
+          ValueKey(shell ? 'playback-progress' : 'stage-progress'),
+        );
+        final gesture = await tester.startGesture(tester.getCenter(progress));
+        await gesture.moveBy(const Offset(30, 0));
+        await gesture.moveBy(const Offset(20, 0));
+        await tester.pump();
+        expect(audio.sought, isNull);
+
+        await player.next();
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(container.read(playbackProvider).currentTrack?.id, 'second');
+        expect(audio.sought, isNull);
+
+        await tester.tap(progress);
+        await tester.pumpAndSettle();
+        expect(audio.sought, isNotNull);
+      },
+    );
+  }
+
   for (final info in [true, false]) {
     testWidgets(
       'shell opens stage through ${info ? 'track info' : 'button'} and returns',

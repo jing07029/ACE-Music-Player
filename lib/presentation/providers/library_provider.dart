@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:path/path.dart' as p;
+
 import '../../domain/models/library_sort.dart';
 import 'playback_provider.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/storage/library_repository_impl.dart';
+import '../../data/storage/local_json_store.dart';
 import '../../domain/models/library_index.dart';
 import '../../domain/models/library_scan_progress.dart';
 import '../../domain/repositories/library_repository.dart';
@@ -17,11 +20,13 @@ final libraryProvider = NotifierProvider<LibraryNotifier, LibraryState>(
   LibraryNotifier.new,
 );
 const _unset = Object();
+const _loadAdvice = '已保留原曲库文件，请先重试加载';
 
 class LibraryState {
   LibraryState({
     LibraryIndex? index,
     this.isLoading = true,
+    this.loadFailed = false,
     this.isScanning = false,
     this.scanProgress,
     this.selectedFolder,
@@ -39,6 +44,7 @@ class LibraryState {
   final Set<String> selectedTrackIds;
   final LibraryIndex index;
   final bool isLoading;
+  final bool loadFailed;
   final bool isScanning;
   final LibraryScanProgress? scanProgress;
   final String? selectedFolder;
@@ -51,6 +57,7 @@ class LibraryState {
     bool? selectionMode,
     Set<String>? selectedTrackIds,
     bool? isLoading,
+    bool? loadFailed,
     bool? isScanning,
     Object? scanProgress = _unset,
     Object? selectedFolder = _unset,
@@ -63,6 +70,7 @@ class LibraryState {
     selectionMode: selectionMode ?? this.selectionMode,
     selectedTrackIds: selectedTrackIds ?? this.selectedTrackIds,
     isLoading: isLoading ?? this.isLoading,
+    loadFailed: loadFailed ?? this.loadFailed,
     isScanning: isScanning ?? this.isScanning,
     scanProgress: identical(scanProgress, _unset)
         ? this.scanProgress
@@ -85,10 +93,11 @@ class LibraryNotifier extends Notifier<LibraryState> {
   Future<void> Function(Set<String>)? beforeFileDeletion;
   int _sortRevision = 0;
   Future<void> _sortSave = Future.value();
+  late Future<void> _loaded;
   @override
   LibraryState build() {
     final repository = ref.watch(libraryRepositoryProvider);
-    unawaited(Future.microtask(() => _load(repository)));
+    _loaded = Future.microtask(() => _load(repository));
     return LibraryState();
   }
 
@@ -102,18 +111,36 @@ class LibraryNotifier extends Notifier<LibraryState> {
         state = state.copyWith(
           index: index,
           isLoading: false,
+          loadFailed: false,
+          errorMessage: null,
           sortConfig: revision == _sortRevision ? sort : state.sortConfig,
         );
       }
     } catch (error) {
       if (ref.mounted) {
-        state = state.copyWith(isLoading: false, errorMessage: '加载曲库失败：$error');
+        _reportLoadFailure(error);
       }
     }
   }
 
+  void _reportLoadFailure(Object error) {
+    state = state.copyWith(
+      isLoading: false,
+      isScanning: false,
+      scanProgress: null,
+      loadFailed: true,
+      errorMessage: '加载曲库失败（$error）。$_loadAdvice。',
+    );
+  }
+
+  Future<void> retryLoad() {
+    if (!state.loadFailed || state.isLoading) return _loaded;
+    state = state.copyWith(isLoading: true);
+    return _loaded = _load(ref.read(libraryRepositoryProvider));
+  }
+
   Future<void> _run(Future<LibraryIndex> Function() action) async {
-    if (state.isLoading || state.isScanning) return;
+    if (state.isLoading || state.isScanning || state.loadFailed) return;
     state = state.copyWith(
       isScanning: true,
       errorMessage: null,
@@ -137,6 +164,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
             ? state.selectedFolder
             : null,
       );
+    } on LocalJsonReadException catch (error) {
+      if (ref.mounted) _reportLoadFailure(error);
     } catch (error) {
       if (ref.mounted) {
         state = state.copyWith(
@@ -174,10 +203,18 @@ class LibraryNotifier extends Notifier<LibraryState> {
   Future<void> removeDirectory(String path) =>
       _run(() => ref.read(libraryRepositoryProvider).removeDirectory(path));
   Future<void> updateTrackCustomLyric(String trackId, String? lyricPath) async {
-    final index = await ref
-        .read(libraryRepositoryProvider)
-        .updateTrackCustomLyric(trackId, lyricPath);
-    if (ref.mounted) state = state.copyWith(index: index);
+    await _loaded;
+    if (!ref.mounted) return;
+    if (state.loadFailed) throw StateError(_loadAdvice);
+    try {
+      final index = await ref
+          .read(libraryRepositoryProvider)
+          .updateTrackCustomLyric(trackId, lyricPath);
+      if (ref.mounted) state = state.copyWith(index: index);
+    } on LocalJsonReadException catch (error) {
+      if (ref.mounted) _reportLoadFailure(error);
+      rethrow;
+    }
   }
 
   void setSearchQuery(String query) =>
@@ -189,7 +226,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     _sortSave = _sortSave
         .then((_) => settings.saveLibrarySortConfig(config))
         .catchError((Object error) {
-          if (ref.mounted) {
+          if (ref.mounted && !state.loadFailed) {
             state = state.copyWith(errorMessage: '排序保存失败：$error');
           }
         });
@@ -229,9 +266,23 @@ class LibraryNotifier extends Notifier<LibraryState> {
       if (deleteFiles) {
         await beforeFileDeletion?.call(ids);
       }
-      return ref
-          .read(libraryRepositoryProvider)
-          .removeTracks(ids, deleteFiles: deleteFiles);
+      final repository = ref.read(libraryRepositoryProvider);
+      final index = await repository.removeTracks(
+        ids,
+        deleteFiles: deleteFiles,
+      );
+      if (ref.mounted && deleteFiles && repository is LibraryRepositoryImpl) {
+        final errors = repository.deletionErrors;
+        if (errors.isNotEmpty) {
+          final names = errors.keys.take(5).map(p.basename).join('、');
+          final suffix = errors.length > 5 ? '等' : '';
+          state = state.copyWith(
+            errorMessage:
+                '部分文件删除失败（${errors.length} 项，文件可能正被占用或无权限）：$names$suffix',
+          );
+        }
+      }
+      return index;
     });
   }
 
@@ -239,6 +290,9 @@ class LibraryNotifier extends Notifier<LibraryState> {
       state = state.copyWith(selectedFolder: folder);
   void selectTrack(String trackId) =>
       state = state.copyWith(selectedTrackId: trackId);
-  void reportError(Object error) =>
+  void reportError(Object error) {
+    if (!state.loadFailed) {
       state = state.copyWith(errorMessage: '选择文件夹失败：$error');
+    }
+  }
 }

@@ -322,7 +322,12 @@ class FakeDesktopWindowController implements DesktopWindowController {
   }
 
   bool miniAlwaysOnTop = false;
-  FakeDesktopWindowController({this.isDesktop = true});
+  FakeDesktopWindowController({
+    this.isDesktop = true,
+    bool? supportsDesktopMini,
+  }) : supportsDesktopMini = supportsDesktopMini ?? isDesktop;
+  @override
+  final bool supportsDesktopMini;
   @override
   final bool isDesktop;
   WindowPreferences preferences = WindowPreferences.defaults;
