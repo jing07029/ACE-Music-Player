@@ -25,6 +25,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   int _clearSearchRevision = 0;
+  bool _mobileManageExpanded = false;
 
   void _clearSearch() {
     setState(() => _clearSearchRevision++);
@@ -45,6 +46,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final busy = state.isLoading || state.isScanning;
     final writesBlocked = busy || state.loadFailed;
     final accent = Theme.of(context).colorScheme.primary;
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final compactWithTracks = compact && state.index.tracks.isNotEmpty;
 
     final picker = ref.watch(localFilePickerProvider);
     final permissions = picker.isAndroid
@@ -136,16 +139,81 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       }
     }
 
+    Widget buildDirectoryChips() => Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        for (final root in state.index.rootDirectories)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: InputChip(
+              visualDensity: compact ? VisualDensity.compact : null,
+              label: Text(
+                root,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
+              ),
+              onDeleted: writesBlocked
+                  ? null
+                  : () => notifier.removeDirectory(root),
+              deleteButtonTooltipMessage: '移除文件夹',
+            ),
+          ),
+      ],
+    );
+
+    Widget buildSortMenu({required bool dense}) =>
+        PopupMenuButton<LibrarySortField>(
+          tooltip: '排序方式',
+          onSelected: notifier.setSortField,
+          itemBuilder: (_) => [
+            for (final field in LibrarySortField.values)
+              PopupMenuItem(value: field, child: Text(field.displayName)),
+          ],
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: dense ? 7 : 11,
+              vertical: dense ? 5 : 7,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const AceIcon(
+                  AceIconType.sort,
+                  size: 12.5,
+                  color: Colors.white70,
+                ),
+                SizedBox(width: dense ? 5 : 7),
+                Text(
+                  state.sortConfig.field.displayName,
+                  style: TextStyle(
+                    fontSize: dense ? 11.5 : 12.5,
+                    color: const Color(0xFFE8E6E1),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          padding: compactWithTracks
+              ? const EdgeInsets.fromLTRB(0, 8, 0, 4)
+              : const EdgeInsets.symmetric(vertical: 14),
           sliver: SliverList.list(
             children: [
               if (state.errorMessage != null)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
                     state.errorMessage!,
                     style: const TextStyle(color: Colors.orangeAccent),
@@ -179,11 +247,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       color: Colors.white.withValues(alpha: 0.55),
                     ),
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
               ],
-              if (picker.isAndroid)
+              if (picker.isAndroid &&
+                  (!compactWithTracks || permissions?.canReadAudio == false))
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Wrap(
                     spacing: 8,
                     runSpacing: 4,
@@ -196,10 +265,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           child: const Text('授权读取音乐'),
                         ),
                       ],
-                      OutlinedButton(
-                        onPressed: writesBlocked ? null : quickScan,
-                        child: const Text('快速扫描本机音乐目录'),
-                      ),
+                      if (!compactWithTracks)
+                        OutlinedButton(
+                          onPressed: writesBlocked ? null : quickScan,
+                          child: const Text('快速扫描本机音乐目录'),
+                        ),
                     ],
                   ),
                 ),
@@ -240,6 +310,132 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     label: const Text('选择音乐文件夹'),
                   ),
                 ),
+              ] else if (compactWithTracks) ...[
+                _LibrarySearch(
+                  query: query,
+                  compact: true,
+                  onChanged: notifier.setSearchQuery,
+                  clearRevision: _clearSearchRevision,
+                  onClear: _clearSearch,
+                ),
+                if (searching)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '找到 ${tracks.length} / ${folder == null ? state.index.tracks.length : groups[folder] ?? 0} 首',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 2),
+                      child: Text(
+                        '共 ${state.index.tracks.length} 首曲目',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Colors.white.withValues(alpha: 0.62),
+                        ),
+                      ),
+                    ),
+                    buildSortMenu(dense: true),
+                    Tooltip(
+                      message: state.sortConfig.ascending ? '升序' : '降序',
+                      child: _CompactActionPill(
+                        key: const ValueKey('library-sort-direction'),
+                        label: state.sortConfig.ascending ? '↑' : '↓',
+                        onTap: notifier.toggleSortDirection,
+                      ),
+                    ),
+                    _CompactActionPill(
+                      key: const ValueKey('library-batch-toggle'),
+                      label: state.selectionMode ? '退出' : '批量',
+                      active: state.selectionMode,
+                      accent: accent,
+                      onTap: busy
+                          ? null
+                          : () => notifier.toggleSelectionMode(),
+                    ),
+                    _CompactActionPill(
+                      key: const ValueKey('library-mobile-manage-toggle'),
+                      icon: AceIconType.folder,
+                      label: state.index.rootDirectories.isEmpty
+                          ? '目录'
+                          : '目录(${state.index.rootDirectories.length})',
+                      active: _mobileManageExpanded,
+                      accent: accent,
+                      onTap: () => setState(
+                        () => _mobileManageExpanded = !_mobileManageExpanded,
+                      ),
+                    ),
+                  ],
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  alignment: Alignment.topCenter,
+                  child: _mobileManageExpanded
+                      ? Container(
+                          key: const ValueKey('library-mobile-manage-drawer'),
+                          margin: const EdgeInsets.only(top: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.12),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  FilledButton.icon(
+                                    onPressed: writesBlocked ? null : pick,
+                                    icon: const AceIcon(
+                                      AceIconType.addFolder,
+                                      size: 13.5,
+                                      color: Color(0xFF0E1218),
+                                    ),
+                                    label: const Text('添加文件夹'),
+                                  ),
+                                  if (state.index.rootDirectories.isNotEmpty)
+                                    OutlinedButton.icon(
+                                      onPressed: writesBlocked
+                                          ? null
+                                          : notifier.rescanAll,
+                                      icon: const AceIcon(
+                                        AceIconType.rescan,
+                                        size: 13.5,
+                                        color: Color(0xFFE8E6E1),
+                                      ),
+                                      label: const Text('重新扫描'),
+                                    ),
+                                  if (picker.isAndroid)
+                                    OutlinedButton(
+                                      onPressed: writesBlocked
+                                          ? null
+                                          : quickScan,
+                                      child: const Text('快速扫描本机音乐目录'),
+                                    ),
+                                ],
+                              ),
+                              if (state.index.rootDirectories.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                buildDirectoryChips(),
+                              ],
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ] else
                 Wrap(
                   spacing: 12,
@@ -275,83 +471,45 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   ],
                 ),
               if (state.index.tracks.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _LibrarySearch(
-                  query: query,
-                  onChanged: notifier.setSearchQuery,
-                  clearRevision: _clearSearchRevision,
-                  onClear: _clearSearch,
-                ),
-                if (searching)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      '找到 ${tracks.length} / ${folder == null ? state.index.tracks.length : groups[folder] ?? 0} 首',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                if (!compactWithTracks) ...[
+                  const SizedBox(height: 12),
+                  _LibrarySearch(
+                    query: query,
+                    compact: false,
+                    onChanged: notifier.setSearchQuery,
+                    clearRevision: _clearSearchRevision,
+                    onClear: _clearSearch,
                   ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    PopupMenuButton<LibrarySortField>(
-                      tooltip: '排序方式',
-                      onSelected: notifier.setSortField,
-                      itemBuilder: (_) => [
-                        for (final field in LibrarySortField.values)
-                          PopupMenuItem(
-                            value: field,
-                            child: Text(field.displayName),
-                          ),
-                      ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const AceIcon(
-                              AceIconType.sort,
-                              size: 13,
-                              color: Colors.white70,
-                            ),
-                            const SizedBox(width: 7),
-                            Text(
-                              state.sortConfig.field.displayName,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: Color(0xFFE8E6E1),
-                              ),
-                            ),
-                          ],
-                        ),
+                  if (searching)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        '找到 ${tracks.length} / ${folder == null ? state.index.tracks.length : groups[folder] ?? 0} 首',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                    TextButton(
-                      key: const ValueKey('library-sort-direction'),
-                      onPressed: notifier.toggleSortDirection,
-                      child: Text(state.sortConfig.ascending ? '升序 ↑' : '降序 ↓'),
-                    ),
-                    OutlinedButton(
-                      key: const ValueKey('library-batch-toggle'),
-                      onPressed: busy
-                          ? null
-                          : () => notifier.toggleSelectionMode(),
-                      child: Text(state.selectionMode ? '退出批量管理' : '批量管理'),
-                    ),
-                  ],
-                ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      buildSortMenu(dense: false),
+                      TextButton(
+                        key: const ValueKey('library-sort-direction'),
+                        onPressed: notifier.toggleSortDirection,
+                        child: Text(state.sortConfig.ascending ? '升序 ↑' : '降序 ↓'),
+                      ),
+                      OutlinedButton(
+                        key: const ValueKey('library-batch-toggle'),
+                        onPressed: busy
+                            ? null
+                            : () => notifier.toggleSelectionMode(),
+                        child: Text(state.selectionMode ? '退出批量管理' : '批量管理'),
+                      ),
+                    ],
+                  ),
+                ],
                 AnimatedSize(
                   duration: const Duration(milliseconds: 200),
                   alignment: Alignment.topCenter,
@@ -444,7 +602,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       : const SizedBox.shrink(),
                 ),
               ],
-              if (state.index.rootDirectories.isNotEmpty) ...[
+              if (!compactWithTracks &&
+                  state.index.rootDirectories.isNotEmpty) ...[
                 if (state.index.tracks.isEmpty) ...[
                   const SizedBox(height: 12),
                   Align(
@@ -461,33 +620,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   ),
                 ],
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final root in state.index.rootDirectories)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 500),
-                        child: InputChip(
-                          label: Text(
-                            root,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontFamily: 'monospace',
-                            ),
-                          ),
-                          onDeleted: writesBlocked
-                              ? null
-                              : () => notifier.removeDirectory(root),
-                          deleteButtonTooltipMessage: '移除文件夹',
-                        ),
-                      ),
-                  ],
-                ),
+                buildDirectoryChips(),
               ],
-              const SizedBox(height: 10),
+              SizedBox(height: compactWithTracks ? 4 : 10),
             ],
           ),
         ),
@@ -584,9 +719,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   accent: accent,
                   child: ListTile(
                     key: ValueKey('track-${track.id}'),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 2,
+                    dense: compact,
+                    visualDensity: compact
+                        ? const VisualDensity(vertical: -1)
+                        : null,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: compact ? 4 : 12,
+                      vertical: compact ? 0 : 2,
                     ),
                     selected: state.selectionMode
                         ? state.selectedTrackIds.contains(track.id)
@@ -677,9 +816,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 14),
+                        SizedBox(width: compact ? 8 : 14),
                         SizedBox(
-                          width: 46,
+                          width: compact ? 38 : 46,
                           child: Text(
                             formatDuration(track.durationMs),
                             textAlign: TextAlign.right,
@@ -817,14 +956,82 @@ class _HairlineRow extends StatelessWidget {
   );
 }
 
+class _CompactActionPill extends StatelessWidget {
+  const _CompactActionPill({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.active = false,
+    this.accent,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final AceIconType? icon;
+  final bool active;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = active ? (accent ?? Theme.of(context).colorScheme.primary) : null;
+    return Material(
+      color: active
+          ? tint!.withValues(alpha: 0.14)
+          : Colors.white.withValues(alpha: 0.04),
+      borderRadius: BorderRadius.circular(5),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(5),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: active
+                  ? tint!.withValues(alpha: 0.45)
+                  : Colors.white.withValues(alpha: 0.14),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                AceIcon(
+                  icon!,
+                  size: 12,
+                  color: active ? tint : Colors.white70,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  color: onTap == null
+                      ? Colors.white38
+                      : (active ? tint : const Color(0xFFE8E6E1)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _LibrarySearch extends StatefulWidget {
   const _LibrarySearch({
     required this.query,
+    required this.compact,
     required this.onChanged,
     required this.clearRevision,
     required this.onClear,
   });
   final String query;
+  final bool compact;
   final ValueChanged<String> onChanged;
   final int clearRevision;
   final VoidCallback onClear;
@@ -866,7 +1073,9 @@ class _LibrarySearchState extends State<_LibrarySearch> {
       onChanged: widget.onChanged,
       style: const TextStyle(fontSize: 13, color: Color(0xFFF0EEE8)),
       decoration: InputDecoration(
-        hintText: '搜索歌名 / 歌手 / 专辑 / 拼音首字母（支持空格分词）',
+        hintText: widget.compact
+            ? '搜索歌名 / 歌手 / 拼音首字母'
+            : '搜索歌名 / 歌手 / 专辑 / 拼音首字母（支持空格分词）',
         hintStyle: TextStyle(
           fontSize: 12.5,
           color: Colors.white.withValues(alpha: 0.40),
@@ -874,9 +1083,9 @@ class _LibrarySearchState extends State<_LibrarySearch> {
         isDense: true,
         filled: true,
         fillColor: const Color(0xFF0E131C).withValues(alpha: 0.55),
-        contentPadding: const EdgeInsets.symmetric(
+        contentPadding: EdgeInsets.symmetric(
           horizontal: 12,
-          vertical: 10,
+          vertical: widget.compact ? 8 : 10,
         ),
         prefixIcon: const Padding(
           padding: EdgeInsets.only(left: 12, right: 8),

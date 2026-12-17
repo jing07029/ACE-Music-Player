@@ -300,7 +300,16 @@ void main() {
       await mount(tester, const AppShell());
       expect(find.byType(PlaybackBar), findsOneWidget);
       final search = find.byKey(const ValueKey('library-search-input'));
-      await tester.scrollUntilVisible(search, 40);
+      await tester.scrollUntilVisible(
+        search,
+        40,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.showKeyboard(search);
       tester.view.viewInsets = const FakeViewPadding(bottom: 140);
       await tester.pumpAndSettle();
@@ -350,5 +359,40 @@ void main() {
     expect(controller.value.composing, TextRange.empty);
     expect(container.read(libraryProvider).searchQuery, isEmpty);
     expect(find.text('未找到匹配的本地曲目'), findsNothing);
+  });
+
+  testWidgets('populated phone library folds folder actions into manage drawer', (
+    tester,
+  ) async {
+    phone(tester);
+    picker.granted = true;
+    library.index = LibraryIndex(
+      rootDirectories: ['/storage/emulated/0/Music/NewMusic'],
+      tracks: tracks,
+    );
+    await mount(tester, const LibraryPage(folders: false));
+
+    // Compact header keeps folder/rescan controls collapsed by default.
+    expect(find.byKey(const ValueKey('library-search-input')), findsOneWidget);
+    expect(find.text('共 2 首曲目'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('library-mobile-manage-toggle')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('library-mobile-manage-drawer')), findsNothing);
+    expect(find.text('快速扫描本机音乐目录'), findsNothing);
+
+    // Expanding the drawer exposes add folder, rescan, quick scan and chips.
+    await tester.tap(find.byKey(const ValueKey('library-mobile-manage-toggle')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('library-mobile-manage-drawer')),
+      findsOneWidget,
+    );
+    expect(find.text('添加文件夹'), findsOneWidget);
+    expect(find.text('重新扫描'), findsOneWidget);
+    expect(find.text('快速扫描本机音乐目录'), findsOneWidget);
+    expect(find.text('/storage/emulated/0/Music/NewMusic'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
