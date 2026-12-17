@@ -78,6 +78,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     final controller = ref.watch(desktopWindowControllerProvider);
     final desktop = controller.isDesktop;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     ref.listen(windowProvider.select((s) => s.isDesktopMiniMode), (_, mini) {
       if (controller.supportsDesktopMini && mini) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -102,7 +103,10 @@ class _AppShellState extends ConsumerState<AppShell> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final wide = constraints.maxWidth >= 900;
+                    final compactHeight =
+                        !desktop &&
+                        constraints.maxHeight < (keyboardOpen ? 520 : 220);
+                    final wide = constraints.maxWidth >= 900 && !compactHeight;
                     final compactMobile = !desktop && !wide;
                     return Padding(
                       padding: wide
@@ -146,6 +150,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             ),
                                       child: _content(
                                         compactMobile: compactMobile,
+                                        showHeader:
+                                            !compactHeight ||
+                                            constraints.maxHeight >= 300,
                                       ),
                                     ),
                                   ),
@@ -154,14 +161,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                             ),
                           ),
                           // Keep transport available in fullscreen.
-                          ...[
+                          if (!compactHeight) ...[
                             SizedBox(height: compactMobile ? 8 : 14),
                             PlaybackBar(
                               onOpenLyrics: () => _select(3),
                               onOpenPureStage: _openPureStage,
                             ),
                           ],
-                          if (!wide) ...[
+                          if (!wide && !compactHeight) ...[
                             SizedBox(height: compactMobile ? 6 : 8),
                             _compactNavBar(),
                           ],
@@ -371,7 +378,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
-  Widget _content({bool compactMobile = false}) {
+  Widget _content({required bool compactMobile, required bool showHeader}) {
     final library = _selectedIndex < 2;
     final page = library
         ? LibraryPage(
@@ -392,43 +399,45 @@ class _AppShellState extends ConsumerState<AppShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (!compactMobile) ...[
+        if (showHeader) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!compactMobile) ...[
+                      Text(
+                        _subHeaders[_selectedIndex],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontFamily: 'monospace',
+                          letterSpacing: 1.5,
+                          color: Colors.white.withValues(alpha: 0.42),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
                     Text(
-                      _subHeaders[_selectedIndex],
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      _labels[_selectedIndex],
                       style: TextStyle(
-                        fontSize: 10,
-                        fontFamily: 'monospace',
-                        letterSpacing: 1.5,
-                        color: Colors.white.withValues(alpha: 0.42),
+                        fontSize: compactMobile ? 20 : 26,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: compactMobile ? 0.2 : 0.4,
+                        color: const Color(0xFFF6F4EE),
                       ),
                     ),
-                    const SizedBox(height: 4),
                   ],
-                  Text(
-                    _labels[_selectedIndex],
-                    style: TextStyle(
-                      fontSize: compactMobile ? 20 : 26,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: compactMobile ? 0.2 : 0.4,
-                      color: const Color(0xFFF6F4EE),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
-        ),
-        SizedBox(height: compactMobile ? 8 : 12),
-        Divider(height: 1, color: Colors.white.withValues(alpha: 0.10)),
+            ],
+          ),
+          SizedBox(height: compactMobile ? 8 : 12),
+          Divider(height: 1, color: Colors.white.withValues(alpha: 0.10)),
+        ],
         Expanded(
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 220),

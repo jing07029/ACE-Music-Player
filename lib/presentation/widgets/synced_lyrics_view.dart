@@ -85,8 +85,10 @@ class _SyncedLyricsViewState extends State<SyncedLyricsView> {
     _following = false;
     _resume?.cancel();
     _resume = Timer(const Duration(milliseconds: 3500), () {
+      if (!mounted) return;
       _following = true;
       _scheduleFollow();
+      WidgetsBinding.instance.scheduleFrame();
     });
   }
 

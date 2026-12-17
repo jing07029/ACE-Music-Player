@@ -15,12 +15,25 @@ import 'playlists_page.dart';
 
 /// Rhine-inspired clean editorial track archive with hairline rows,
 /// zero position-tick rebuilds (fine-grained `.select`), and lazy SliverList.
-class LibraryPage extends ConsumerWidget {
+class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key, required this.folders});
   final bool folders;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends ConsumerState<LibraryPage> {
+  int _clearSearchRevision = 0;
+
+  void _clearSearch() {
+    setState(() => _clearSearchRevision++);
+    ref.read(libraryProvider.notifier).setSearchQuery('');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final folders = widget.folders;
     // Only subscribe to current track id & playing flag — NEVER rebuild
     // hundreds of tracks on every audio position tick!
     final currentTrackId = ref.watch(
@@ -266,6 +279,8 @@ class LibraryPage extends ConsumerWidget {
                 _LibrarySearch(
                   query: query,
                   onChanged: notifier.setSearchQuery,
+                  clearRevision: _clearSearchRevision,
+                  onClear: _clearSearch,
                 ),
                 if (searching)
                   Padding(
@@ -549,7 +564,7 @@ class LibraryPage extends ConsumerWidget {
                     ),
                     if (searching)
                       TextButton(
-                        onPressed: () => notifier.setSearchQuery(''),
+                        onPressed: _clearSearch,
                         child: const Text('清除搜索'),
                       ),
                   ],
@@ -803,9 +818,16 @@ class _HairlineRow extends StatelessWidget {
 }
 
 class _LibrarySearch extends StatefulWidget {
-  const _LibrarySearch({required this.query, required this.onChanged});
+  const _LibrarySearch({
+    required this.query,
+    required this.onChanged,
+    required this.clearRevision,
+    required this.onClear,
+  });
   final String query;
   final ValueChanged<String> onChanged;
+  final int clearRevision;
+  final VoidCallback onClear;
   @override
   State<_LibrarySearch> createState() => _LibrarySearchState();
 }
@@ -817,7 +839,9 @@ class _LibrarySearchState extends State<_LibrarySearch> {
   @override
   void didUpdateWidget(covariant _LibrarySearch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_controller.value.isComposingRangeValid &&
+    if (oldWidget.clearRevision != widget.clearRevision) {
+      _controller.value = TextEditingValue.empty;
+    } else if (!_controller.value.isComposingRangeValid &&
         _controller.text != widget.query) {
       _controller.value = TextEditingValue(
         text: widget.query,
@@ -875,10 +899,7 @@ class _LibrarySearchState extends State<_LibrarySearch> {
             : IconButton(
                 tooltip: '清除搜索',
                 icon: const AceIcon(AceIconType.close, size: 14),
-                onPressed: () {
-                  _controller.clear();
-                  widget.onChanged('');
-                },
+                onPressed: widget.onClear,
               ),
       ),
     );

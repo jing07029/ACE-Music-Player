@@ -108,6 +108,29 @@ void main() {
       expect(library.index.tracks.first.customLyricPath, isNull);
     },
   );
+
+  test(
+    'a removed target is rejected without changing the current track',
+    () async {
+      final player = container.read(playbackProvider.notifier);
+      final current = library.index.tracks.last;
+      await player.playTrack(current);
+      library.index = library.index.copyWith(tracks: [current]);
+      await container.read(libraryProvider.notifier).rescanAll();
+      await flushLyrics();
+
+      final notifier = container.read(lyricProvider.notifier);
+      await notifier.importAndBindLyric('/原曲.lrc', targetTrackId: 'a');
+      expect(
+        library.index.tracks.single.customLyricPath,
+        current.customLyricPath,
+      );
+      final state = container.read(lyricProvider);
+      expect(state.trackId, current.id);
+      expect(state.document, same(bilingualDocument));
+      expect(state.errorMessage, contains('目标曲目已从曲库移除'));
+    },
+  );
   test('loads, saves and removes directories and resolves again', () async {
     await container
         .read(playbackProvider.notifier)

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../core/platform/android_saf_storage.dart';
 import '../../core/utils/lyric_normalizer.dart';
 import '../../domain/models/lyric_document.dart';
 import '../../domain/models/track.dart';
@@ -30,7 +31,9 @@ bool _artistsMatch(Set<String> a, Set<String> b) => a.any(
 );
 
 class LyricMatcher {
-  const LyricMatcher();
+  const LyricMatcher({this.safStorage});
+
+  final AndroidSafStorage? safStorage;
 
   Future<LyricDocument?> resolveForTrack(
     Track track, {
@@ -40,8 +43,11 @@ class LyricMatcher {
   }) async {
     Future<LyricDocument?> tryLoad(String path, LyricSourceType source) async {
       try {
-        return await loadFromFile(path, sourceType: source);
+        final document = await loadFromFile(path, sourceType: source);
+        return document.lines.isEmpty ? null : document;
       } on FileSystemException {
+        return null;
+      } on FormatException {
         return null;
       }
     }
@@ -54,7 +60,11 @@ class LyricMatcher {
     try {
       final content = await readEmbeddedLyrics(track);
       if (content != null && content.trim().isNotEmpty) {
-        return parseLrc(content, sourceType: LyricSourceType.embedded);
+        final document = parseLrc(
+          content,
+          sourceType: LyricSourceType.embedded,
+        );
+        if (document.lines.isNotEmpty) return document;
       }
     } catch (_) {
       // Unsupported or corrupt audio tags must not stop external lookup.
@@ -63,31 +73,46 @@ class LyricMatcher {
     final directory = p.dirname(track.filePath);
     final nearby = await _collect([directory], recursive: false);
     final stem = p.basenameWithoutExtension(track.filePath);
-    for (final path in nearby) {
-      if (p.basenameWithoutExtension(path) == stem) {
-        final document = await tryLoad(path, LyricSourceType.sameDirectory);
+
+    Future<LyricDocument?> loadCandidate(
+      _LyricCandidate candidate,
+      LyricSourceType source,
+    ) async {
+      for (final path in [candidate.safUri, candidate.filePath].nonNulls) {
+        final document = await tryLoad(path, source);
+        if (document != null) return document;
+      }
+      return null;
+    }
+
+    for (final path in nearby.keys.toList()..sort()) {
+      final candidate = nearby[path]!;
+      if (p.basenameWithoutExtension(candidate.name) == stem) {
+        final document = await loadCandidate(
+          candidate,
+          LyricSourceType.sameDirectory,
+        );
         if (document != null) return document;
       }
     }
-    final candidates = {
-      ...nearby,
-      ...await _collect(searchDirectories),
-    }.toList()..sort();
-    final ranked = <({String path, int score})>[];
-    for (final path in candidates) {
+    final candidates = {...nearby, ...await _collect(searchDirectories)};
+    final ranked = <({String path, _LyricCandidate candidate, int score})>[];
+    for (final MapEntry(key: path, value: candidate) in candidates.entries) {
       final score = _score(
         track,
-        stripKugouSuffix(p.basenameWithoutExtension(path)),
+        stripKugouSuffix(p.basenameWithoutExtension(candidate.name)),
       );
-      if (score >= 60) ranked.add((path: path, score: score));
+      if (score >= 60) {
+        ranked.add((path: path, candidate: candidate, score: score));
+      }
     }
     ranked.sort((a, b) {
       final score = b.score.compareTo(a.score);
       return score == 0 ? a.path.compareTo(b.path) : score;
     });
     for (final candidate in ranked) {
-      final document = await tryLoad(
-        candidate.path,
+      final document = await loadCandidate(
+        candidate.candidate,
         candidate.score == 100
             ? LyricSourceType.lyricFolderExact
             : LyricSourceType.lyricFolderFuzzy,
@@ -158,11 +183,11 @@ class LyricMatcher {
     return best;
   }
 
-  Future<List<String>> _collect(
+  Future<Map<String, _LyricCandidate>> _collect(
     List<String> directories, {
     bool recursive = true,
   }) async {
-    final files = <String>{};
+    final files = <String, _LyricCandidate>{};
     final visited = <String>{};
     Future<void> visit(String path) async {
       final normalized = p.normalize(p.absolute(path));
@@ -173,7 +198,12 @@ class LyricMatcher {
         ).list(followLinks: false)) {
           if (entity is File &&
               p.extension(entity.path).toLowerCase() == '.lrc') {
-            files.add(p.normalize(entity.absolute.path));
+            final filePath = p.normalize(entity.absolute.path);
+            files[filePath] = (
+              name: p.basename(filePath),
+              filePath: filePath,
+              safUri: null,
+            );
           } else if (recursive && entity is Directory) {
             await visit(entity.path);
           }
@@ -186,6 +216,28 @@ class LyricMatcher {
     for (final directory in directories) {
       await visit(directory);
     }
-    return files.toList()..sort();
+    final storage = safStorage;
+    if (storage != null) {
+      final roots = directories
+          .map((dir) => p.normalize(p.absolute(dir)))
+          .toSet();
+      for (final directory in roots) {
+        final entries = await storage.listLyrics(
+          directory,
+          recursive: recursive,
+        );
+        for (final entry in entries) {
+          final path = p.normalize(entry.virtualPath);
+          files[path] = (
+            name: entry.name,
+            filePath: files[path]?.filePath,
+            safUri: entry.uri,
+          );
+        }
+      }
+    }
+    return files;
   }
 }
+
+typedef _LyricCandidate = ({String name, String? filePath, String? safUri});

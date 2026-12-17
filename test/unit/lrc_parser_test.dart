@@ -45,6 +45,17 @@ void main() {
     );
   });
 
+  test('unsafe timestamps are skipped without dropping valid stamps', () {
+    final doc = parseLrc(
+      '[999999999999999999999:00][00:01]同行\n'
+      '[100000:00]超范围\n[00:99]无效秒数\n[00:02]下一行',
+    );
+    expect(doc.lines.map((line) => (line.timestampMs, line.text)), [
+      (1000, '同行'),
+      (2000, '下一行'),
+    ]);
+    expect(parseLrc('[100000:00]超范围').lines, isEmpty);
+  });
   test('plain text, empty and invalid timestamps degrade safely', () {
     final doc = parseLrc('[ti:标题]\n第一行\n\n第二行');
     expect(doc.isSynced, false);

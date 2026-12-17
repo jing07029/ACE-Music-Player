@@ -58,6 +58,20 @@ void main() {
       );
       final invalid = await File(p.join(dir.path, 'invalid.png'))
           .writeAsString('broken');
+      await expectLater(
+        service.importWallpaper(invalid.path),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('无法解码'),
+          ),
+        ),
+      );
+      expect(
+        await Directory(p.join(dir.path, 'wallpapers')).list().toList(),
+        isEmpty,
+      );
       expect(await service.extractDominantColor(invalid.path), isNull);
       expect(
         await service.extractDominantColor(p.join(dir.path, 'missing.png')),
@@ -69,4 +83,24 @@ void main() {
       expect(await invalid.exists(), isTrue);
     },
   );
+  test('rejects oversized files before reading for image validation', () async {
+    final oversized = await File(p.join(dir.path, 'large.png'))
+        .writeAsBytes(List.filled(17, 0));
+    service = DefaultWallpaperService(
+      storageDirectory: dir,
+      maxImportBytes: 16,
+      imageValidator: (_) async => fail('size must be checked before decoding'),
+    );
+    await expectLater(
+      service.importWallpaper(oversized.path),
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) => error.message,
+          'message',
+          contains('图片文件过大'),
+        ),
+      ),
+    );
+    expect(await Directory(p.join(dir.path, 'wallpapers')).exists(), isFalse);
+  });
 }

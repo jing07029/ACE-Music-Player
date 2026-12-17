@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/platform/local_file_picker.dart';
 import '../../data/lyrics/lyric_repository_impl.dart';
 import '../../domain/models/lyric_document.dart';
 import '../../domain/models/track.dart';
@@ -14,6 +15,7 @@ import 'playback_provider.dart';
 final lyricRepositoryProvider = Provider<LyricRepository>(
   (ref) => LyricRepositoryImpl(
     settingsRepository: ref.watch(settingsRepositoryProvider),
+    safStorage: ref.watch(androidSafStorageProvider),
   ),
 );
 final lyricProvider = NotifierProvider<LyricNotifier, LyricState>(
@@ -126,7 +128,9 @@ class LyricNotifier extends Notifier<LyricState> {
       );
       if (ref.mounted && revision == _revision) _set(document: document);
     } catch (error) {
-      if (ref.mounted && revision == _revision) reportError(error);
+      if (ref.mounted && revision == _revision) {
+        _set(error: '歌词加载失败，请检查文件或文件夹：$error');
+      }
     }
   }
 
@@ -142,45 +146,80 @@ class LyricNotifier extends Notifier<LyricState> {
     return _mutations;
   }
 
-  Future<void> importAndBindLyric(String filePath) => _serialize(() async {
-    final track = _track;
-    if (track == null) return;
-    if (p.extension(filePath).toLowerCase() != '.lrc') {
-      throw const FormatException('请选择 .lrc 歌词文件');
+  void _checkTarget(String targetId) {
+    if (ref.read(playbackProvider).currentTrack?.id != targetId &&
+        !ref
+            .read(libraryProvider)
+            .index
+            .tracks
+            .any((track) => track.id == targetId)) {
+      throw StateError('目标曲目已从曲库移除');
     }
-    // Reading validates existence and permissions before persisting the binding.
-    final document = await _repository.loadFromFile(filePath);
-    await ref
-        .read(libraryProvider.notifier)
-        .updateTrackCustomLyric(track.id, filePath);
-    if (!ref.mounted || _track?.id != track.id) return;
-    ++_revision;
-    _set(
-      document: LyricDocument(
-        lines: document.lines,
-        offsetMs: document.offsetMs,
-        sourcePath: filePath,
-        isSynced: document.isSynced,
-        sourceType: LyricSourceType.customBound,
-      ),
-      notice: '已绑定歌词文件',
-    );
-  });
+  }
 
-  Future<void> clearCustomLyric() => _serialize(() async {
-    final track = _track;
-    if (track == null) return;
-    await ref
-        .read(libraryProvider.notifier)
-        .updateTrackCustomLyric(track.id, null);
-    if (ref.mounted) await reloadCurrent();
-  });
+  Future<void> importAndBindLyric(String filePath, {String? targetTrackId}) {
+    final targetId = targetTrackId ?? _track?.id;
+    return _serialize(() async {
+      if (targetId == null) return;
+      _checkTarget(targetId);
+      if (p.extension(filePath).toLowerCase() != '.lrc') {
+        throw const FormatException('请选择 .lrc 歌词文件');
+      }
+      // Reading validates existence and permissions before persisting the binding.
+      final document = await _repository.loadFromFile(filePath);
+      if (!ref.mounted) return;
+      _checkTarget(targetId);
+      await ref
+          .read(libraryProvider.notifier)
+          .updateTrackCustomLyric(targetId, filePath);
+      if (!ref.mounted) return;
+      _checkTarget(targetId);
+      if (_track?.id != targetId) {
+        _set(
+          document: state.document,
+          isLoading: state.isLoading,
+          notice: '已为原曲目绑定歌词文件',
+        );
+        return;
+      }
+      if (document.lines.isEmpty) {
+        await reloadCurrent();
+        return;
+      }
+      ++_revision;
+      _set(
+        document: LyricDocument(
+          lines: document.lines,
+          offsetMs: document.offsetMs,
+          sourcePath: filePath,
+          isSynced: document.isSynced,
+          sourceType: LyricSourceType.customBound,
+        ),
+        notice: '已绑定歌词文件',
+      );
+    });
+  }
+
+  Future<void> clearCustomLyric({String? targetTrackId}) {
+    final targetId = targetTrackId ?? _track?.id;
+    return _serialize(() async {
+      if (targetId == null) return;
+      _checkTarget(targetId);
+      await ref
+          .read(libraryProvider.notifier)
+          .updateTrackCustomLyric(targetId, null);
+      if (ref.mounted && _track?.id == targetId) await reloadCurrent();
+    });
+  }
 
   Future<void> addLyricDirectory(String directoryPath) => _serialize(() async {
-    if (!await Directory(directoryPath).exists()) {
-      throw const FileSystemException('歌词文件夹不存在');
-    }
     final path = p.normalize(p.absolute(directoryPath));
+    final storage = ref.read(androidSafStorageProvider);
+    if (!await Directory(path).exists() &&
+        (storage == null || !await storage.canReadDirectory(path))) {
+      throw const FileSystemException('歌词文件夹不存在或无法读取');
+    }
+    if (!ref.mounted) return;
     final directories = {...state.lyricDirectories, path}.toList();
     await _saveDirectories(directories);
   });
@@ -197,6 +236,9 @@ class LyricNotifier extends Notifier<LyricState> {
     await reloadCurrent();
   }
 
-  void reportError(Object error) =>
-      _set(document: state.document, error: '歌词加载失败，请检查文件或文件夹：$error');
+  void reportError(Object error) => _set(
+    document: state.document,
+    isLoading: state.isLoading,
+    error: '歌词加载失败，请检查文件或文件夹：$error',
+  );
 }

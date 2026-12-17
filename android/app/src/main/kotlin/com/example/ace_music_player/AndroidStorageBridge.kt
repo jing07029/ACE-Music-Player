@@ -8,14 +8,25 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.Settings
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.ArrayDeque
+import java.util.concurrent.Executors
 
 internal class AndroidStorageBridge(private val activity: Activity) {
     private var permissionResult: MethodChannel.Result? = null
     private var directoryResult: MethodChannel.Result? = null
+    private var pickingLyrics = false
+    private val resolver = activity.contentResolver
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val safExecutor = Executors.newSingleThreadExecutor()
     private val sdk = Build.VERSION.SDK_INT
     private val audioPermission = if (sdk >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -44,8 +55,19 @@ internal class AndroidStorageBridge(private val activity: Activity) {
                     activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
                     result.success(null)
                 }
-                "pickDirectoryPath" -> pickDirectory(result)
+                "pickDirectoryPath" -> pickDirectory(call.argument<Boolean>("forLyrics") == true, result)
                 "detectCommonMusicDirectories" -> result.success(commonMusicDirectories())
+                "canReadSafDirectory" -> runSaf(result) {
+                    val path = requireNotNull(call.argument<String>("directoryPath"))
+                    canReadSafDirectory(path)
+                }
+                "listSafLyrics" -> runSaf(result) {
+                    val path = requireNotNull(call.argument<String>("directoryPath"))
+                    listSafLyrics(path, call.argument<Boolean>("recursive") ?: true)
+                }
+                "readSafFileBytes" -> runSaf(result) {
+                    readSafFileBytes(requireNotNull(call.argument<String>("uri")))
+                }
                 else -> result.notImplemented()
             }
         } catch (error: Exception) {
@@ -90,7 +112,7 @@ internal class AndroidStorageBridge(private val activity: Activity) {
     }
 
     @Suppress("DEPRECATION")
-    private fun pickDirectory(result: MethodChannel.Result) {
+    private fun pickDirectory(forLyrics: Boolean, result: MethodChannel.Result) {
         if (directoryResult != null) {
             result.error("BUSY", "文件夹选择正在进行", null)
             return
@@ -100,32 +122,166 @@ internal class AndroidStorageBridge(private val activity: Activity) {
         )
         activity.startActivityForResult(intent, REQUEST_DIRECTORY)
         directoryResult = result
+        pickingLyrics = forLyrics
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != REQUEST_DIRECTORY) return
         val result = directoryResult ?: return
         directoryResult = null
+        val forLyrics = pickingLyrics
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
             result.success(null)
             return
         }
-        val path = resolveTreePath(uri)
+        val path = resolveSafTreePath(uri.toString())
         if (path == null) {
-            result.error("UNSUPPORTED_URI", "请选择本机存储或 SD 卡中的音乐文件夹", uri.toString())
+            result.error("UNSUPPORTED_URI", "请选择本机存储或 SD 卡中的文件夹", uri.toString())
             return
         }
-        try {
-            activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runSaf(result) {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             val directory = File(path)
-            if (!directory.isDirectory || !directory.canRead()) {
-                result.error("DIRECTORY_UNREADABLE", "无法直接读取此文件夹，请检查存储权限", path)
-                return
+            if ((!forLyrics && directory.isDirectory && directory.canRead()) ||
+                canReadSafDirectory(path)
+            ) {
+                path
+            } else {
+                throw IOException("无法读取文件夹：$path")
             }
-            result.success(path)
-        } catch (error: SecurityException) {
-            result.error("DIRECTORY_UNREADABLE", "无法读取此文件夹，请检查存储权限", error.message)
+        }
+    }
+
+    private fun runSaf(result: MethodChannel.Result, action: () -> Any?) {
+        if (safExecutor.isShutdown) {
+            mainHandler.post { result.error("SAF_DISPOSED", "存储服务已关闭", null) }
+            return
+        }
+        safExecutor.execute {
+            try {
+                val value = action()
+                mainHandler.post { result.success(value) }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    result.error("SAF_READ_FAILED", "无法读取已授权的文件或文件夹", error.message)
+                }
+            }
+        }
+    }
+
+    private data class Child(val id: String, val name: String, val isDirectory: Boolean)
+
+    private fun queryChildren(tree: Uri, parentId: String): List<Child> {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val cursor = resolver.query(uri, columns, null, null, null)
+            ?: throw IOException("无法枚举 SAF 目录")
+        return cursor.use {
+            buildList {
+                while (it.moveToNext()) {
+                    val id = it.getString(0) ?: continue
+                    val name = it.getString(1) ?: continue
+                    if (isSafPathComponent(name)) {
+                        add(Child(id, name, it.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readableTrees() = resolver.persistedUriPermissions.asSequence()
+        .filter { it.isReadPermission }
+        .map { it.uri }
+        .filter(DocumentsContract::isTreeUri)
+
+    private fun authorizedDirectories(path: String) = readableTrees().mapNotNull { tree ->
+        val root = resolveSafTreePath(tree.toString()) ?: return@mapNotNull null
+        val relative = relativeSafDirectory(root, path) ?: return@mapNotNull null
+        tree to relative
+    }.sortedBy { (_, relative) -> relative.size }
+
+    private fun locateDirectory(tree: Uri, relative: List<String>): String? {
+        var id = DocumentsContract.getTreeDocumentId(tree)
+        for (name in relative) {
+            id = queryChildren(tree, id).firstOrNull { it.isDirectory && it.name == name }?.id
+                ?: return null
+        }
+        return id
+    }
+
+    private fun <T> trySafQuery(action: () -> T): T? = try {
+        action()
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun canReadSafDirectory(path: String): Boolean =
+        authorizedDirectories(path).any { (tree, relative) ->
+            trySafQuery {
+                val id = locateDirectory(tree, relative) ?: return@trySafQuery false
+                queryChildren(tree, id)
+                true
+            } == true
+        }
+
+    private fun listSafLyrics(path: String, recursive: Boolean): List<Map<String, String>> {
+        val entries = linkedMapOf<String, Map<String, String>>()
+        val directoryPath = path.trimEnd('/')
+        for ((tree, relative) in authorizedDirectories(directoryPath)) {
+            val start = trySafQuery { locateDirectory(tree, relative) } ?: continue
+            val pending = ArrayDeque<Pair<String, String>>()
+            val visited = mutableSetOf<String>()
+            pending.add(start to directoryPath)
+            while (pending.isNotEmpty()) {
+                val (id, directory) = pending.removeFirst()
+                if (!visited.add(id)) continue
+                val children = trySafQuery { queryChildren(tree, id) } ?: continue
+                for (child in children) {
+                    val virtualPath = File(directory, child.name).path
+                    if (child.isDirectory) {
+                        if (recursive) pending.add(child.id to virtualPath)
+                    } else if (child.name.endsWith(".lrc", ignoreCase = true)) {
+                        entries.putIfAbsent(virtualPath, mapOf(
+                            "uri" to DocumentsContract.buildDocumentUriUsingTree(tree, child.id).toString(),
+                            "name" to child.name,
+                            "virtualPath" to virtualPath
+                        ))
+                    }
+                }
+            }
+        }
+        return entries.values.toList()
+    }
+
+    private fun readSafFileBytes(value: String): ByteArray? {
+        if (!isSafLyricDocumentUri(value)) return null
+        val uri = Uri.parse(value)
+        val treeId = DocumentsContract.getTreeDocumentId(uri)
+        if (readableTrees().none {
+                it.authority == uri.authority && DocumentsContract.getTreeDocumentId(it) == treeId
+            }
+        ) return null
+        return trySafQuery {
+            resolver.openInputStream(uri)?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_LYRIC_BYTES) return@use null
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
         }
     }
 
@@ -142,37 +298,12 @@ internal class AndroidStorageBridge(private val activity: Activity) {
         directoryResult?.success(null)
         permissionResult = null
         directoryResult = null
+        safExecutor.shutdown()
     }
 
     private companion object {
         const val REQUEST_PERMISSIONS = 6101
         const val REQUEST_DIRECTORY = 6102
-        val sdVolume = Regex("[0-9a-fA-F]{4}-[0-9a-fA-F]{4}")
-
-        fun resolveTreePath(uri: Uri): String? {
-            if (uri.scheme != "content" || uri.encodedAuthority != "com.android.externalstorage.documents") {
-                return null
-            }
-            // Split before decoding so encoded slashes in the document ID stay together.
-            val segments = uri.encodedPath?.split('/') ?: return null
-            if (segments.size != 3 || segments[0].isNotEmpty() || Uri.decode(segments[1]) != "tree") {
-                return null
-            }
-            val document = Uri.decode(segments[2])
-            val colon = document.indexOf(':')
-            if (colon < 0) return null
-            val volume = document.substring(0, colon)
-            val path = document.substring(colon + 1)
-            val components = if (path.isEmpty()) emptyList() else path.split('/')
-            if (components.any { it.isEmpty() || it == "." || it == ".." || '\\' in it || '\u0000' in it }) {
-                return null
-            }
-            val root = when {
-                volume == "primary" -> File("/storage/emulated/0")
-                sdVolume.matches(volume) -> File("/storage", volume)
-                else -> return null
-            }
-            return components.fold(root) { parent, name -> File(parent, name) }.path
-        }
+        const val MAX_LYRIC_BYTES = 5 * 1024 * 1024
     }
 }

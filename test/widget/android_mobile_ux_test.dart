@@ -14,6 +14,7 @@ import 'package:ace_music_player/presentation/providers/playback_provider.dart';
 import 'package:ace_music_player/presentation/providers/wallpaper_provider.dart';
 import 'package:ace_music_player/presentation/providers/window_provider.dart';
 import 'package:ace_music_player/presentation/shell/app_shell.dart';
+import 'package:ace_music_player/presentation/widgets/playback_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,8 +48,8 @@ class _AndroidPicker implements LocalFilePicker {
   }
 
   @override
-  Future<String?> pickDirectoryPath() async {
-    calls.add('directory');
+  Future<String?> pickDirectoryPath({bool forLyrics = false}) async {
+    calls.add(forLyrics ? 'lyricDirectory' : 'directory');
     return '/storage/emulated/0/音乐';
   }
 
@@ -285,5 +286,69 @@ void main() {
     expect(container.read(playbackProvider).currentTrack?.id, tracks.last.id);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final size in [const Size(800, 320), const Size(360, 260)]) {
+    testWidgets('search fits with the keyboard at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      picker.granted = true;
+      library.index = LibraryIndex(tracks: tracks);
+      await mount(tester, const AppShell());
+      expect(find.byType(PlaybackBar), findsOneWidget);
+      final search = find.byKey(const ValueKey('library-search-input'));
+      await tester.scrollUntilVisible(search, 40);
+      await tester.showKeyboard(search);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 140);
+      await tester.pumpAndSettle();
+      await tester.enterText(search, '第二首');
+      await tester.pumpAndSettle();
+      expect(container.read(libraryProvider).searchQuery, '第二首');
+      expect(find.byType(PlaybackBar), findsNothing);
+      expect(find.text('音乐'), findsNothing);
+      expect(find.text('全部音乐'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaybackBar), findsOneWidget);
+      expect(find.text('音乐'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('empty results clear the text and active IME composition', (
+    tester,
+  ) async {
+    phone(tester);
+    tester.view.physicalSize = const Size(390, 1100);
+    picker.granted = true;
+    library.index = LibraryIndex(tracks: tracks);
+    await mount(tester, const LibraryPage(folders: false));
+    final search = find.byKey(const ValueKey('library-search-input'));
+    await tester.showKeyboard(search);
+    const composing = TextEditingValue(
+      text: 'qx',
+      selection: TextSelection.collapsed(offset: 2),
+      composing: TextRange(start: 0, end: 2),
+    );
+    final controller = tester.widget<TextField>(search).controller!;
+    tester.testTextInput.updateEditingValue(composing);
+    await tester.pumpAndSettle();
+    expect(controller.value.isComposingRangeValid, isTrue);
+    expect(container.read(libraryProvider).searchQuery, 'qx');
+    expect(find.text('找到 0 / 2 首'), findsOneWidget);
+    final clear = find.widgetWithText(TextButton, '清除搜索');
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+
+    expect(controller.text, isEmpty);
+    expect(controller.value.composing, TextRange.empty);
+    expect(container.read(libraryProvider).searchQuery, isEmpty);
+    expect(find.text('未找到匹配的本地曲目'), findsNothing);
   });
 }

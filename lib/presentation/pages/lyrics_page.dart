@@ -26,12 +26,16 @@ class LyricsPage extends ConsumerWidget {
   final Future<String?> Function()? pickLyricFile, pickLyricDirectory;
 
   Future<void> _import(BuildContext context, WidgetRef ref) async {
+    final targetTrackId = ref.read(playbackProvider).currentTrack?.id;
+    if (targetTrackId == null) return;
     try {
       final path = pickLyricFile != null
           ? await pickLyricFile!()
           : await ref.read(localFilePickerProvider).pickLyricFile();
       if (path != null && context.mounted) {
-        await ref.read(lyricProvider.notifier).importAndBindLyric(path);
+        await ref
+            .read(lyricProvider.notifier)
+            .importAndBindLyric(path, targetTrackId: targetTrackId);
       }
     } catch (error) {
       if (context.mounted) ref.read(lyricProvider.notifier).reportError(error);
@@ -144,7 +148,7 @@ class LyricsPage extends ConsumerWidget {
                                   ? await pickLyricDirectory!()
                                   : await ref
                                         .read(localFilePickerProvider)
-                                        .pickDirectoryPath();
+                                        .pickDirectoryPath(forLyrics: true);
                               if (path != null && context.mounted) {
                                 await ref
                                     .read(lyricProvider.notifier)
@@ -227,16 +231,14 @@ class LyricsPage extends ConsumerWidget {
         (s) => document?.activeLineIndexAt(s.position.inMilliseconds) ?? -1,
       ),
     );
-    final bound =
-        ref.watch(
-          libraryProvider.select(
-            (s) => s.index.tracks
-                .where((t) => t.id == track.id)
-                .firstOrNull
-                ?.customLyricPath,
-          ),
-        ) ??
-        track.customLyricPath;
+    final bound = ref.watch(
+      libraryProvider.select((s) {
+        final indexed = s.index.tracks
+            .where((t) => t.id == track.id)
+            .firstOrNull;
+        return (indexed ?? track).customLyricPath;
+      }),
+    );
     final actions = [
       AceIconButton(
         icon: AceIconType.pureStage,
@@ -253,7 +255,9 @@ class LyricsPage extends ConsumerWidget {
         AceIconButton(
           icon: AceIconType.unbind,
           tooltip: '解绑歌词',
-          onPressed: () => ref.read(lyricProvider.notifier).clearCustomLyric(),
+          onPressed: () => ref
+              .read(lyricProvider.notifier)
+              .clearCustomLyric(targetTrackId: track.id),
         ),
       AceIconButton(
         icon: AceIconType.folder,

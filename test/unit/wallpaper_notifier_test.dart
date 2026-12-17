@@ -20,13 +20,36 @@ class DelayedWallpaperService extends FakeWallpaperService {
       (pending[path] ??= Completer<int?>()).future;
 }
 
+class _ImportWallpaperService extends FakeWallpaperService {
+  bool decodeFails = false;
+
+  @override
+  Future<String> importWallpaper(String path) async {
+    if (decodeFails) throw const FormatException('图片文件已损坏或无法解码');
+    return '/imported/$path';
+  }
+}
+
+class _SaveWallpaperSettings extends FakeSettingsRepository {
+  bool saveFails = false;
+
+  @override
+  Future<void> saveWallpaperConfig(WallpaperConfig config) async {
+    if (saveFails) throw StateError('保存失败');
+    await super.saveWallpaperConfig(config);
+  }
+}
+
 void main() {
   late ProviderContainer container;
   late FakeSettingsRepository settings;
   late FakeWallpaperService service;
   late FakeAudioPlayerService audio;
-  void setup({FakeWallpaperService? custom}) {
-    settings = FakeSettingsRepository();
+  void setup({
+    FakeWallpaperService? custom,
+    FakeSettingsRepository? customSettings,
+  }) {
+    settings = customSettings ?? FakeSettingsRepository();
     service = custom ?? FakeWallpaperService();
     audio = FakeAudioPlayerService();
     container = ProviderContainer(
@@ -78,8 +101,14 @@ void main() {
         imagePath: '/missing.png',
         blurSigma: 8,
       );
-      container.read(wallpaperProvider);
-      await flush();
+      final loaded = Completer<void>();
+      final subscription = container.listen(wallpaperProvider, (_, next) {
+        if (next.config.blurSigma == 8 && !loaded.isCompleted) {
+          loaded.complete();
+        }
+      });
+      addTearDown(subscription.close);
+      await loaded.future;
       expect(
         container.read(wallpaperProvider).config.mode,
         WallpaperMode.defaultGradient,
@@ -134,6 +163,46 @@ void main() {
       expect(
         container.read(wallpaperProvider).effectiveAccentColorValue,
         0xFFAABBCC,
+      );
+    },
+  );
+
+  test(
+    'only a successfully saved import replaces and deletes the previous file',
+    () async {
+      final importer = _ImportWallpaperService();
+      final store = _SaveWallpaperSettings();
+      setup(custom: importer, customSettings: store);
+      final notifier = container.read(wallpaperProvider.notifier);
+      await notifier.importCustomWallpaper('a.png');
+      final original = store.wallpaper;
+      expect(original.imagePath, '/imported/a.png');
+
+      importer.decodeFails = true;
+      await notifier.importCustomWallpaper('broken.png');
+      expect(container.read(wallpaperProvider).config, original);
+      expect(container.read(wallpaperProvider).noticeMessage, isNull);
+      expect(container.read(wallpaperProvider).errorMessage, contains('无法解码'));
+      expect(store.wallpaper, original);
+      expect(importer.deleted, isEmpty);
+
+      importer.decodeFails = false;
+      store.saveFails = true;
+      await notifier.importCustomWallpaper('b.png');
+      expect(container.read(wallpaperProvider).config, original);
+      expect(container.read(wallpaperProvider).noticeMessage, isNull);
+      expect(importer.deleted, isEmpty);
+
+      store.saveFails = false;
+      await notifier.importCustomWallpaper('b.png');
+      expect(store.wallpaper.imagePath, '/imported/b.png');
+      expect(importer.deleted, ['/imported/a.png']);
+      await notifier.importCustomWallpaper('b.png');
+      expect(importer.deleted, ['/imported/a.png']);
+      await notifier.importCustomWallpaper('a.png');
+      expect(
+        importer.calls.where((path) => path == '/imported/a.png'),
+        hasLength(2),
       );
     },
   );

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/constants/supported_formats.dart';
+import '../../data/storage/atomic_file_writer.dart';
 
 abstract interface class WallpaperService {
   Future<String> importWallpaper(String sourceFilePath);
@@ -15,8 +16,15 @@ abstract interface class WallpaperService {
 }
 
 class DefaultWallpaperService implements WallpaperService {
-  DefaultWallpaperService({this._storageDirectory});
+  DefaultWallpaperService({
+    this._storageDirectory,
+    this.maxImportBytes = 30 * 1024 * 1024,
+    Future<void> Function(File)? imageValidator,
+  }) : _imageValidator = imageValidator ?? _validateImage;
+
   final Directory? _storageDirectory;
+  final int maxImportBytes;
+  final Future<void> Function(File) _imageValidator;
   Future<Directory> _directory() async => Directory(
     p.join(
       (_storageDirectory ?? await getApplicationSupportDirectory()).path,
@@ -33,17 +41,68 @@ class DefaultWallpaperService implements WallpaperService {
     if (!await source.exists()) {
       throw FileSystemException('图片不存在', sourceFilePath);
     }
-    final bytes = await source.readAsBytes();
+    void checkSize(int bytes) {
+      if (bytes > maxImportBytes) {
+        final limit = maxImportBytes == 30 * 1024 * 1024
+            ? '30 MB'
+            : '$maxImportBytes 字节';
+        throw ArgumentError('图片文件过大（超过 $limit），请选择较小的图片');
+      }
+    }
+
+    checkSize(await source.length());
     final dir = await _directory();
     await dir.create(recursive: true);
-    final target = File(
-      p.join(
-        dir.path,
-        'wallpaper_${sha256.convert(bytes).toString().substring(0, 24)}$ext',
-      ),
+    final staging = await dir.createTemp('.import_');
+    try {
+      final staged = File(p.join(staging.path, 'image$ext'));
+      final sink = staged.openWrite();
+      var size = 0;
+      try {
+        await sink.addStream(
+          source.openRead().map((chunk) {
+            size += chunk.length;
+            checkSize(size);
+            return chunk;
+          }),
+        );
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      final digest = await sha256.bind(staged.openRead()).first;
+      try {
+        await _imageValidator(staged);
+      } catch (_) {
+        throw const FormatException('图片文件已损坏或无法解码');
+      }
+      final target = File(
+        p.join(dir.path, 'wallpaper_${digest.toString().substring(0, 24)}$ext'),
+      );
+      if (!await target.exists() ||
+          await target.length() != size ||
+          await sha256.bind(target.openRead()).first != digest) {
+        await writeFileAtomically(target, (temporary) async {
+          await staged.rename(temporary.path);
+        });
+      }
+      return target.path;
+    } finally {
+      await staging.delete(recursive: true);
+    }
+  }
+
+  static Future<void> _validateImage(File file) async {
+    final codec = await ui.instantiateImageCodec(
+      await file.readAsBytes(),
+      targetWidth: 32,
+      targetHeight: 32,
     );
-    if (!await target.exists()) await target.writeAsBytes(bytes, flush: true);
-    return target.path;
+    try {
+      (await codec.getNextFrame()).image.dispose();
+    } finally {
+      codec.dispose();
+    }
   }
 
   @override

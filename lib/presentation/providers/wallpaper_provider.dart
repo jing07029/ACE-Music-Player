@@ -32,6 +32,7 @@ class WallpaperState {
 class WallpaperNotifier extends Notifier<WallpaperState> {
   final _colors = <String, Future<int?>>{};
   Future<void> _pendingSave = Future.value();
+  Future<void>? _importCommit;
   late Future<void> _ready;
   int _revision = 0;
   int _colorRevision = 0;
@@ -95,7 +96,14 @@ class WallpaperNotifier extends Notifier<WallpaperState> {
     );
   }
 
-  Future<void> _update(WallpaperConfig config, {String? notice}) async {
+  Future<void> _update(
+    WallpaperConfig Function(WallpaperConfig) change, {
+    String? notice,
+  }) async {
+    final commit = _importCommit;
+    if (commit != null) await commit;
+    if (!ref.mounted) return;
+    final config = change(state.config);
     ++_revision;
     state = WallpaperState(
       config: config,
@@ -113,19 +121,20 @@ class WallpaperNotifier extends Notifier<WallpaperState> {
   }
 
   Future<void> setMode(WallpaperMode mode) =>
-      _update(state.config.copyWith(mode: mode));
+      _update((config) => config.copyWith(mode: mode));
   Future<void> setBlurSigma(double value) =>
-      _update(state.config.copyWith(blurSigma: value));
+      _update((config) => config.copyWith(blurSigma: value));
   Future<void> setScrimOpacity(double value) =>
-      _update(state.config.copyWith(scrimOpacity: value));
+      _update((config) => config.copyWith(scrimOpacity: value));
   Future<void> setAccentColor(int? value) =>
-      _update(state.config.copyWith(accentColorValue: value));
+      _update((config) => config.copyWith(accentColorValue: value));
   Future<void> setEnableDynamicCoverTint(bool value) =>
-      _update(state.config.copyWith(enableDynamicCoverTint: value));
+      _update((config) => config.copyWith(enableDynamicCoverTint: value));
   Future<void> importCustomWallpaper(String sourcePath) async {
     await _ready;
     if (!ref.mounted || state.isImporting) return;
     final service = ref.read(wallpaperServiceProvider);
+    final previousPath = state.config.imagePath;
     state = WallpaperState(
       config: state.config,
       effectiveAccentColorValue: state.effectiveAccentColorValue,
@@ -134,10 +143,33 @@ class WallpaperNotifier extends Notifier<WallpaperState> {
     try {
       final path = await service.importWallpaper(sourcePath);
       if (!ref.mounted) return;
-      await _update(
-        state.config.copyWith(mode: WallpaperMode.customImage, imagePath: path),
-        notice: '壁纸已导入',
-      );
+      final commit = Completer<void>();
+      _importCommit = commit.future;
+      try {
+        final config = state.config.copyWith(
+          mode: WallpaperMode.customImage,
+          imagePath: path,
+        );
+        final settings = ref.read(settingsRepositoryProvider);
+        await _pendingSave;
+        await settings.saveWallpaperConfig(config);
+        if (!ref.mounted) return;
+        ++_revision;
+        state = WallpaperState(
+          config: config,
+          effectiveAccentColorValue: state.effectiveAccentColorValue,
+          isImporting: true,
+          noticeMessage: '壁纸已导入',
+        );
+      } finally {
+        _importCommit = null;
+        commit.complete();
+      }
+      if (previousPath != null && previousPath != path) {
+        _colors.remove(previousPath);
+        await service.deleteWallpaperFile(previousPath);
+      }
+      await _refreshAccent();
     } catch (error) {
       if (ref.mounted) reportError(error);
     } finally {
@@ -158,11 +190,11 @@ class WallpaperNotifier extends Notifier<WallpaperState> {
     final path = state.config.imagePath;
     final service = ref.read(wallpaperServiceProvider);
     await _update(
-      state.config.copyWith(
+      (config) => config.copyWith(
         imagePath: null,
-        mode: state.config.mode == WallpaperMode.customImage
+        mode: config.mode == WallpaperMode.customImage
             ? WallpaperMode.defaultGradient
-            : state.config.mode,
+            : config.mode,
       ),
     );
     try {
@@ -183,7 +215,7 @@ class WallpaperNotifier extends Notifier<WallpaperState> {
     if (!ref.mounted || state.isImporting) return;
     final path = state.config.imagePath;
     final service = ref.read(wallpaperServiceProvider);
-    await _update(WallpaperConfig.defaults, notice: '已恢复默认');
+    await _update((_) => WallpaperConfig.defaults, notice: '已恢复默认');
     try {
       if (ref.mounted &&
           state.errorMessage == null &&

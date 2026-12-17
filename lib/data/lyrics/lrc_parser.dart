@@ -3,7 +3,7 @@ import 'dart:convert';
 import '../../domain/models/lyric_document.dart';
 import '../../domain/models/lyric_line.dart';
 
-final _timestamp = RegExp(r'\[(\d+):([0-5]\d)(?:[.:](\d{1,3}))?\]');
+final _timestamp = RegExp(r'\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]');
 final _wordTimestamp = RegExp(r'<\d+:[0-5]\d(?:[.:]\d{1,3})?>');
 final _offset = RegExp(
   r'\[\s*offset\s*:\s*([+-]?\d+)\s*\]',
@@ -41,16 +41,19 @@ LyricDocument parseLrc(
       plain.add(LyricLine(timestampMs: 0, text: text));
     } else {
       for (final stamp in stamps) {
-        final fraction = stamp[3] ?? '';
-        final milliseconds = fraction.isEmpty
-            ? 0
-            : int.parse(fraction.padRight(3, '0'));
+        final minutes = int.tryParse(stamp[1]!);
+        final seconds = int.tryParse(stamp[2]!);
+        final milliseconds = int.tryParse((stamp[3] ?? '').padRight(3, '0'));
+        if (minutes == null ||
+            minutes > 99999 ||
+            seconds == null ||
+            seconds > 59 ||
+            milliseconds == null) {
+          continue;
+        }
         timed.add(
           LyricLine(
-            timestampMs:
-                int.parse(stamp[1]!) * 60000 +
-                int.parse(stamp[2]!) * 1000 +
-                milliseconds,
+            timestampMs: minutes * 60000 + seconds * 1000 + milliseconds,
             text: text,
           ),
         );
@@ -77,7 +80,7 @@ LyricDocument parseLrc(
     lines: hasTimestamp ? merged : plain,
     offsetMs: offsetMs,
     sourcePath: sourcePath,
-    isSynced: hasTimestamp,
+    isSynced: merged.isNotEmpty,
     sourceType: sourceType,
   );
 }

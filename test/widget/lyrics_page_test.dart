@@ -1,5 +1,6 @@
 import 'package:ace_music_player/presentation/pages/pure_listening_page.dart';
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ace_music_player/app.dart';
@@ -103,6 +104,60 @@ void main() {
       });
     }
   }
+  testWidgets('picker binds the original track after playback switches', (
+    tester,
+  ) async {
+    final picked = Completer<String?>();
+    final audio = FakeAudioPlayerService();
+    final first = sampleTrack(id: 'a')
+        .copyWith(coverCachePath: null, customLyricPath: null);
+    final second = sampleTrack(id: 'b')
+        .copyWith(coverCachePath: null, customLyricPath: null);
+    final library = MemoryLibraryRepository(
+      LibraryIndex(tracks: [first, second]),
+    );
+    final lyrics = FakeLyricRepository()
+      ..document = LyricDocument(
+        lines: const [LyricLine(timestampMs: 0, text: '导入的原曲歌词')],
+        isSynced: true,
+      )
+      ..resolve = (_) async => bilingualDocument;
+    final container = ProviderContainer(
+      overrides: [
+        audioPlayerServiceProvider.overrideWithValue(audio),
+        libraryRepositoryProvider.overrideWithValue(library),
+        settingsRepositoryProvider.overrideWithValue(FakeSettingsRepository()),
+        lyricRepositoryProvider.overrideWithValue(lyrics),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await audio.dispose();
+    });
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: LyricsPage(pickLyricFile: () => picked.future)),
+        ),
+      ),
+    );
+    final player = container.read(playbackProvider.notifier);
+    await player.playTrack(first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('导入 .lrc'));
+    await tester.pumpAndSettle();
+    await player.playTrack(second);
+    await tester.pumpAndSettle();
+
+    picked.complete('/原曲.lrc');
+    await tester.pumpAndSettle();
+    expect(library.index.tracks.first.customLyricPath, '/原曲.lrc');
+    expect(library.index.tracks.last.customLyricPath, isNull);
+    expect(container.read(lyricProvider).trackId, second.id);
+    expect(find.text('第一句'), findsOneWidget);
+    expect(find.text('导入的原曲歌词'), findsNothing);
+  });
   testWidgets(
     'picker binds and renders imported lyrics; directory dialog adds and removes',
     (tester) async {
@@ -190,7 +245,7 @@ void main() {
         ),
         isSynced: true,
       );
-      var active = 0;
+      var active = 20;
       late StateSetter update;
       await tester.pumpWidget(
         MaterialApp(
@@ -213,16 +268,17 @@ void main() {
       );
       await tester.pumpAndSettle();
       final scrollable = find.byType(Scrollable);
-      await tester.drag(scrollable, const Offset(0, -500));
-      await tester.pumpAndSettle();
       final position = tester.state<ScrollableState>(scrollable).position;
-      final manual = position.pixels;
-      update(() => active = 20);
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(position.pixels, manual);
-      await tester.pump(const Duration(seconds: 4));
+      final following = position.pixels;
+      await tester.drag(scrollable, const Offset(0, 350));
       await tester.pumpAndSettle();
-      expect(position.pixels, greaterThan(manual));
+      final manual = position.pixels;
+      expect(manual, lessThan(following));
+      await tester.pump(const Duration(milliseconds: 3000));
+      expect(position.pixels, manual);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(position.pixels, closeTo(following, 1));
       await tester.drag(scrollable, const Offset(0, 120));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('lyric-line-20')));
