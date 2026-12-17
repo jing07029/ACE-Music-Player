@@ -205,32 +205,43 @@ class PlaylistsPage extends ConsumerWidget {
                       ),
                       label: const Text('新建歌单'),
                     ),
-                    DropdownButton<PlaylistListSortField>(
-                      value: state.listSortField,
-                      underline: Container(
-                        height: 1,
-                        color: Colors.white.withValues(alpha: 0.16),
+                    Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.04),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
                       ),
-                      onChanged: (field) {
-                        if (field != null) notifier.setListSort(field);
-                      },
-                      items: [
-                        for (final field in PlaylistListSortField.values)
-                          DropdownMenuItem(
-                            value: field,
-                            child: Text(
-                              field.displayName,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                      ],
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<PlaylistListSortField>(
+                          value: state.listSortField,
+                          isDense: true,
+                          dropdownColor: const Color(0xFF141A24),
+                          onChanged: (field) {
+                            if (field != null) notifier.setListSort(field);
+                          },
+                          items: [
+                            for (final field in PlaylistListSortField.values)
+                              DropdownMenuItem(
+                                value: field,
+                                child: Text(
+                                  field.displayName,
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                    button(
-                      state.listSortAscending ? '升序 ↑' : '降序 ↓',
-                      () => notifier.setListSort(
+                    OutlinedButton(
+                      onPressed: () => notifier.setListSort(
                         state.listSortField,
                         ascending: !state.listSortAscending,
                       ),
+                      child: Text(state.listSortAscending ? '升序 ↑' : '降序 ↓'),
                     ),
                   ],
                 ),

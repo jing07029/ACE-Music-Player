@@ -172,14 +172,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               PopupMenuItem(value: field, child: Text(field.displayName)),
           ],
           child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: dense ? 7 : 11,
-              vertical: dense ? 5 : 7,
-            ),
+            height: dense ? 30 : 34,
+            padding: EdgeInsets.symmetric(horizontal: dense ? 8 : 11),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(5),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -193,7 +191,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 Text(
                   state.sortConfig.field.displayName,
                   style: TextStyle(
-                    fontSize: dense ? 11.5 : 12.5,
+                    fontSize: dense ? 12 : 12.5,
                     color: const Color(0xFFE8E6E1),
                   ),
                 ),
@@ -787,6 +785,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           AceIconButton(
                             icon: AceIconType.addToPlaylist,
                             tooltip: '加入歌单',
+                            size: compact ? 30 : 34,
+                            iconSize: compact ? 15 : 17,
                             onPressed: busy
                                 ? null
                                 : () => showAddToPlaylistDialog(context, ref, [
@@ -979,18 +979,19 @@ class _CompactActionPill extends StatelessWidget {
       color: active
           ? tint!.withValues(alpha: 0.14)
           : Colors.white.withValues(alpha: 0.04),
-      borderRadius: BorderRadius.circular(5),
+      borderRadius: BorderRadius.circular(6),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(6),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(5),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(
               color: active
                   ? tint!.withValues(alpha: 0.45)
-                  : Colors.white.withValues(alpha: 0.14),
+                  : Colors.white.withValues(alpha: 0.16),
             ),
           ),
           child: Row(
@@ -1007,7 +1008,7 @@ class _CompactActionPill extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                   color: onTap == null
                       ? Colors.white38

@@ -243,18 +243,27 @@ class LyricsPage extends ConsumerWidget {
       AceIconButton(
         icon: AceIconType.pureStage,
         tooltip: '纯净听歌',
+        size: 34,
+        iconSize: 15,
         active: onOpenPureStage != null,
+        outlined: true,
         onPressed: onOpenPureStage,
       ),
       AceIconButton(
         icon: AceIconType.importFile,
         tooltip: '导入 .lrc',
+        size: 34,
+        iconSize: 15,
+        outlined: true,
         onPressed: () => _import(context, ref),
       ),
       if (bound != null)
         AceIconButton(
           icon: AceIconType.unbind,
           tooltip: '解绑歌词',
+          size: 34,
+          iconSize: 15,
+          outlined: true,
           onPressed: () => ref
               .read(lyricProvider.notifier)
               .clearCustomLyric(targetTrackId: track.id),
@@ -262,6 +271,9 @@ class LyricsPage extends ConsumerWidget {
       AceIconButton(
         icon: AceIconType.folder,
         tooltip: '歌词文件夹',
+        size: 34,
+        iconSize: 15,
+        outlined: true,
         onPressed: () => _directories(context),
       ),
     ];
@@ -460,7 +472,10 @@ class LyricsPage extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Wrap(spacing: 6, children: actions),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(spacing: 8, runSpacing: 6, children: actions),
+                  ),
                   Expanded(child: view),
                 ],
               );

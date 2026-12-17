@@ -706,6 +706,7 @@ class AceIconButton extends StatefulWidget {
     this.active = false,
     this.dangerHover = false,
     this.primaryFilled = false,
+    this.outlined = false,
   });
 
   final AceIconType icon;
@@ -716,6 +717,7 @@ class AceIconButton extends StatefulWidget {
   final bool active;
   final bool dangerHover;
   final bool primaryFilled;
+  final bool outlined;
 
   @override
   State<AceIconButton> createState() => _AceIconButtonState();
@@ -749,12 +751,16 @@ class _AceIconButtonState extends State<AceIconButton> {
     } else {
       bg = _hovered && enabled
           ? Colors.white.withValues(alpha: 0.10)
-          : Colors.transparent;
+          : (widget.outlined
+                ? Colors.white.withValues(alpha: 0.04)
+                : Colors.transparent);
       fg = enabled
           ? (_hovered ? Colors.white : const Color(0xFFDAD8D2))
           : Colors.white30;
       if (_hovered && enabled) {
-        border = Colors.white.withValues(alpha: 0.12);
+        border = Colors.white.withValues(alpha: 0.20);
+      } else if (widget.outlined) {
+        border = Colors.white.withValues(alpha: 0.16);
       }
     }
 
@@ -772,7 +778,7 @@ class _AceIconButtonState extends State<AceIconButton> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(widget.primaryFilled ? 4 : 5),
+            borderRadius: BorderRadius.circular(6),
             border: Border.all(color: border),
           ),
           child: AceIcon(widget.icon, size: widget.iconSize, color: fg),
